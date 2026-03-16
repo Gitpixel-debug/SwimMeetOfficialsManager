@@ -37,5 +37,13 @@ urlpatterns = [
     path('session/<int:session_id>/self_check_in/', views.self_check_in, name='self-check-in'),
     path('session/<int:session_id>/send_join_all/', views.send_join_all, name='send-join-all'),
     path('session/<int:session_id>/deck/', views.deck_assignments, name='deck-assignments'),
+    path('session/<int:session_id>/start/', views.start_session, name='start-session'),
+    path('session/<int:session_id>/simulation/', views.session_simulation, name='session-simulation'),
+    path('session/<int:session_id>/simulation/data/', views.session_simulation_data, name='session-simulation-data'),
+    path('session/<int:session_id>/end/', views.end_session, name='end-session'),
+    path('session/<int:session_id>/results/', views.session_results, name='session-results'),
+    path('session/<int:session_id>/toggle_break/<int:official_id>/', views.toggle_break, name='toggle-break'),
+    path('session/<int:session_id>/add_official/', views.add_official, name='add-official'),
+    path('session/<int:session_id>/checkout/<int:official_id>/', views.checkout_official, name='checkout-official'),
 
 ]

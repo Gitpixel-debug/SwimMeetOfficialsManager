@@ -10,9 +10,18 @@
           <input type="hidden" name="action" value="generate">
           <button class="btn btn-sm btn-primary">Generate Deck</button>
         </form>
+        {% if session.status == 'in_progress' %}
+          <a class="btn btn-sm btn-info" href="{% url 'session-simulation' session.id %}">View Simulation</a>
+        {% endif %}
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'session-home' session.id %}">Back</a>
       </div>
     </div>
+
+    {% if session.status == 'in_progress' %}
+    <div class="alert alert-info mt-3 mb-0">
+      <strong>Session is live!</strong> Changes saved here will immediately update the running simulation.
+    </div>
+    {% endif %}
 
     <hr>
 

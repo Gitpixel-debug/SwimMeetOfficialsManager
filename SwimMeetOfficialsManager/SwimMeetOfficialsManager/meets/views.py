@@ -16,7 +16,7 @@ from django.conf import settings
 from .email_utils import send_email
 from django.http import HttpResponseForbidden, HttpResponse
 from django.utils import timezone
-from datetime import timedelta
+from datetime import timedelta, datetime
 import math
 from django.db.models import Sum
 import random
@@ -226,7 +226,17 @@ def deck_assignments(request, session_id):
             except Exception:
                 assignments = {}
             finalize_and_save_assignments(session, assignments)
+            # Also update VolunteerLog roles if session is in progress
+            if session.status == 'in_progress':
+                for oid_str, info in assignments.items():
+                    try:
+                        oid = int(oid_str)
+                    except (ValueError, TypeError):
+                        continue
+                    VolunteerLog.objects.filter(session=session, official_id=oid).update(role=info.get('role', ''))
             messages.success(request, 'Deck assignments saved.')
+            if session.status == 'in_progress':
+                return redirect('session-simulation', session_id=session.id)
             return redirect('session-home', session_id=session.id)
 
     # GET -> show page (prepare existing assignments mapping)
@@ -763,10 +773,10 @@ def official_dashboard(request):
     # Get meets/sessions the user is enrolled in via SessionAssignment
     enrollments = SessionAssignment.objects.filter(official=user).select_related('session__meet', 'session')
 
-    # Volunteer hours: count of distinct meets where the user "did something" in the past
+    # Volunteer hours: sum of hours_worked from past sessions where checked_in or hours > 0
     today = timezone.now().date()
-    meets_done_qs = enrollments.filter(session__date__lt=today).filter(Q(hours_worked__gt=0) | Q(checked_in=True)).values_list('session__meet', flat=True).distinct()
-    volunteer_hours = meets_done_qs.count()
+    past_sessions = enrollments.filter(session__date__lt=today).filter(Q(hours_worked__gt=0) | Q(checked_in=True))
+    volunteer_hours = past_sessions.aggregate(total=Sum('hours_worked'))['total'] or 0
 
     # categorize enrollments for summary (keeps previous behavior for stats)
     past_enrollments = []
@@ -901,3 +911,291 @@ def referee_dashboard(request):
     return render(request, 'meets/referee_dashboard.html', {
         'meets': my_meets,
     })
+
+
+# ===============================
+# SESSION LIFECYCLE: START / SIMULATION / END / RESULTS
+# ===============================
+
+@login_required
+@require_POST
+def start_session(request, session_id):
+    """Start a session: begin volunteer hours for all checked-in officials."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return HttpResponseForbidden('Not allowed')
+    if session.status != 'not_started':
+        messages.warning(request, 'Session has already been started.')
+        return redirect('session-simulation', session_id=session.id)
+
+    now = timezone.now()
+    session.status = 'in_progress'
+    session.started_at = now
+    session.save()
+
+    # Create VolunteerLog entries for every checked-in official based on deck assignments
+    checked = SessionAssignment.objects.filter(session=session, checked_in=True).select_related('official')
+    deck_map = {da.official_id: da.role for da in DeckAssignment.objects.filter(session=session)}
+
+    for sa in checked:
+        role = deck_map.get(sa.official_id, '')
+        VolunteerLog.objects.get_or_create(
+            session=session,
+            official=sa.official,
+            defaults={'role': role, 'hours_worked': 0},
+        )
+
+    messages.success(request, 'Session started! Volunteer hours are now being tracked.')
+    return redirect('session-simulation', session_id=session.id)
+
+
+@login_required
+def session_simulation(request, session_id):
+    """Live simulation view of the session in progress."""
+    session = get_object_or_404(Session, pk=session_id)
+
+    # Build simulation data from deck assignments
+    deck_assignments = DeckAssignment.objects.filter(session=session).select_related('official')
+
+    now = timezone.now()
+    # Compute session time boundaries using actual started_at if available
+    session_start = session.started_at or timezone.make_aware(
+        datetime.combine(session.date, session.start_time)
+    )
+    session_end_dt = timezone.make_aware(
+        datetime.combine(session.date, session.end_time)
+    )
+    total_duration_sec = max((session_end_dt - session_start).total_seconds(), 1)
+    elapsed_sec = max((now - session_start).total_seconds(), 0)
+    progress_pct = min(elapsed_sec / total_duration_sec * 100, 100)
+    remaining_sec = max(total_duration_sec - elapsed_sec, 0)
+
+    officials_data = []
+    for da in deck_assignments:
+        # Calculate hours worked so far
+        hours_so_far = round(min(elapsed_sec, total_duration_sec) / 3600, 2)
+
+        officials_data.append({
+            'official': da.official,
+            'role': da.role,
+            'on_break': da.on_break,
+            'hours_so_far': hours_so_far,
+        })
+
+    return render(request, 'meets/session/simulation.html', {
+        'session': session,
+        'officials_data': officials_data,
+        'progress_pct': round(progress_pct, 1),
+        'elapsed_minutes': int(elapsed_sec // 60),
+        'remaining_minutes': int(remaining_sec // 60),
+        'is_running': session.status == 'in_progress',
+    })
+
+
+@login_required
+def session_simulation_data(request, session_id):
+    """JSON endpoint for live simulation updates (polled by the simulation page)."""
+    session = get_object_or_404(Session, pk=session_id)
+    deck_assignments = DeckAssignment.objects.filter(session=session).select_related('official')
+
+    now = timezone.now()
+    session_start = session.started_at or timezone.make_aware(
+        datetime.combine(session.date, session.start_time)
+    )
+    session_end_dt = timezone.make_aware(
+        datetime.combine(session.date, session.end_time)
+    )
+    total_duration_sec = max((session_end_dt - session_start).total_seconds(), 1)
+    elapsed_sec = max((now - session_start).total_seconds(), 0)
+    progress_pct = min(elapsed_sec / total_duration_sec * 100, 100)
+    remaining_sec = max(total_duration_sec - elapsed_sec, 0)
+
+    officials = []
+    for da in deck_assignments:
+        hours_so_far = round(min(elapsed_sec, total_duration_sec) / 3600, 2)
+        officials.append({
+            'id': da.official.id,
+            'name': da.official.get_full_name() or da.official.username,
+            'role': da.role,
+            'on_break': da.on_break,
+            'hours_so_far': hours_so_far,
+        })
+
+    return JsonResponse({
+        'status': session.status,
+        'progress_pct': round(progress_pct, 1),
+        'elapsed_minutes': int(elapsed_sec // 60),
+        'remaining_minutes': int(remaining_sec // 60),
+        'officials': officials,
+    })
+
+
+@login_required
+@require_POST
+def end_session(request, session_id):
+    """End a session: finalize volunteer hours."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return HttpResponseForbidden('Not allowed')
+    if session.status != 'in_progress':
+        messages.warning(request, 'Session is not currently running.')
+        return redirect('session-home', session_id=session.id)
+
+    now = timezone.now()
+    session.status = 'ended'
+    session.ended_at = now
+    session.save()
+
+    # Calculate actual hours worked for each volunteer log
+    started = session.started_at or timezone.make_aware(
+        datetime.combine(session.date, session.start_time)
+    )
+    duration_hours = max((now - started).total_seconds() / 3600, 0)
+
+    for vlog in VolunteerLog.objects.filter(session=session):
+        vlog.hours_worked = round(duration_hours, 2)
+        vlog.save()
+
+    # Also update SessionAssignment hours
+    for sa in SessionAssignment.objects.filter(session=session, checked_in=True):
+        sa.hours_worked = round(duration_hours, 2)
+        sa.save()
+
+    messages.success(request, 'Session ended. You can now review and edit the results.')
+    return redirect('session-results', session_id=session.id)
+
+
+@login_required
+@require_POST
+def toggle_break(request, session_id, official_id):
+    """Toggle break status for an official during the session."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return JsonResponse({'error': 'Not allowed'}, status=403)
+    if session.status != 'in_progress':
+        return JsonResponse({'error': 'Session not in progress'}, status=400)
+
+    da = get_object_or_404(DeckAssignment, session=session, official_id=official_id)
+    da.on_break = not da.on_break
+    da.save()
+    return JsonResponse({'on_break': da.on_break})
+
+
+@login_required
+@require_POST
+def add_official(request, session_id):
+    """Add and check in a new official during the session."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return JsonResponse({'error': 'Not allowed'}, status=403)
+    if session.status != 'in_progress':
+        return JsonResponse({'error': 'Session not in progress'}, status=400)
+
+    member_id = request.POST.get('member_id', '').strip()
+    role = request.POST.get('role', '').strip()
+
+    if not member_id or not role:
+        return JsonResponse({'error': 'Member ID and role required'}, status=400)
+
+    # Find roster entry
+    roster = RosterEntry.objects.filter(member_id__iexact=member_id).first()
+    if not roster:
+        return JsonResponse({'error': 'Official not found in roster'}, status=404)
+
+    # Find or create user
+    user = User.objects.filter(username__iexact=member_id).first()
+    if not user:
+        user = User.objects.create_user(username=member_id, email=roster.email or '')
+        user.first_name = roster.first_name or ''
+        user.last_name = roster.last_name or ''
+        user.save()
+
+    # Check if already assigned
+    if SessionAssignment.objects.filter(session=session, official=user).exists():
+        return JsonResponse({'error': 'Already assigned'}, status=400)
+
+    # Create assignment and check in
+    sa = SessionAssignment.objects.create(session=session, official=user, hours_worked=0, checked_in=True)
+
+    # Create deck assignment
+    da = DeckAssignment.objects.create(session=session, official=user, role=role, on_break=False)
+
+    # Create volunteer log
+    VolunteerLog.objects.create(session=session, official=user, role=role, hours_worked=0)
+
+    return JsonResponse({'success': True, 'official': {'id': user.id, 'name': user.get_full_name() or user.username, 'role': role}})
+
+
+@login_required
+def session_results(request, session_id):
+    """Post-session page where the referee can edit what each official actually did."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return HttpResponseForbidden('Not allowed')
+
+    logs = VolunteerLog.objects.filter(session=session).select_related('official')
+    roles = ['Starter', 'Deck Referee', 'Chief Judge', 'Stroke & Turn', 'Admin Official']
+
+    if request.method == 'POST':
+        # Process edits from the form
+        for vlog in logs:
+            role_key = f'role_{vlog.id}'
+            hours_key = f'hours_{vlog.id}'
+            notes_key = f'notes_{vlog.id}'
+
+            if role_key in request.POST:
+                vlog.role = request.POST[role_key]
+            if hours_key in request.POST:
+                try:
+                    vlog.hours_worked = round(float(request.POST[hours_key]), 2)
+                except (ValueError, TypeError):
+                    pass
+            if notes_key in request.POST:
+                vlog.notes = request.POST[notes_key]
+            vlog.save()
+
+            # Sync hours back to SessionAssignment
+            sa = SessionAssignment.objects.filter(session=session, official=vlog.official).first()
+            if sa:
+                sa.hours_worked = vlog.hours_worked
+                sa.save()
+
+        messages.success(request, 'Session results saved.')
+        return redirect('session-results', session_id=session.id)
+
+    return render(request, 'meets/session/results.html', {
+        'session': session,
+        'logs': logs,
+        'roles': roles,
+    })
+
+
+@login_required
+@require_POST
+def checkout_official(request, session_id, official_id):
+    """Check out an official during the session."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return JsonResponse({'error': 'Not allowed'}, status=403)
+    if session.status != 'in_progress':
+        return JsonResponse({'error': 'Session not in progress'}, status=400)
+
+    sa = get_object_or_404(SessionAssignment, session=session, official_id=official_id)
+    sa.checked_in = False
+    # Calculate hours so far
+    now = timezone.now()
+    session_start = session.started_at or timezone.make_aware(datetime.combine(session.date, session.start_time))
+    elapsed_hours = max((now - session_start).total_seconds() / 3600, 0)
+    sa.hours_worked = round(elapsed_hours, 2)
+    sa.save()
+
+    # Update volunteer log
+    vlog = VolunteerLog.objects.filter(session=session, official_id=official_id).first()
+    if vlog:
+        vlog.hours_worked = sa.hours_worked
+        vlog.save()
+
+    # Remove from deck assignments
+    DeckAssignment.objects.filter(session=session, official_id=official_id).delete()
+
+    return JsonResponse({'success': True})

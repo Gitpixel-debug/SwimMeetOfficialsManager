@@ -82,6 +82,12 @@ class Meet(models.Model):
 # =====================================================
 
 class Session(models.Model):
+    STATUS_CHOICES = [
+        ('not_started', 'Not Started'),
+        ('in_progress', 'In Progress'),
+        ('ended', 'Ended'),
+    ]
+
     meet = models.ForeignKey(
         Meet,
         on_delete=models.CASCADE,
@@ -95,6 +101,10 @@ class Session(models.Model):
     end_time = models.TimeField()
     
     join_code = models.CharField(max_length=10, editable=False, default='')
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='not_started')
+    started_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         unique_together = ("meet", "session_number")
@@ -204,6 +214,7 @@ class DeckAssignment(models.Model):
     role = models.CharField(max_length=100)
     # JSON-like break schedule stored as text: list of break slot strings or indices
     break_schedule = models.TextField(blank=True, default='[]')
+    on_break = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -211,3 +222,19 @@ class DeckAssignment(models.Model):
 
     def __str__(self):
         return f"{self.session} - {self.official} as {self.role}"
+
+
+class VolunteerLog(models.Model):
+    """Final record of what each official actually did during a session.
+    Created when session starts, editable by referee after session ends."""
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name='volunteer_logs')
+    official = models.ForeignKey(User, on_delete=models.CASCADE, related_name='volunteer_logs')
+    role = models.CharField(max_length=100, blank=True)
+    hours_worked = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        unique_together = ('session', 'official')
+
+    def __str__(self):
+        return f"{self.official} - {self.session} ({self.role}, {self.hours_worked}h)"

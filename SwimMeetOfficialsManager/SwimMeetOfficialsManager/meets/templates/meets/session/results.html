@@ -1,0 +1,93 @@
+{% extends "meets/layout.html" %}
+
+{% block title %}Session Results — {{ session }}{% endblock %}
+
+{% block body %}
+<div class="container mt-4">
+  <div class="card p-4 shadow-sm">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h3 class="mb-1">Session Results — {{ session.meet.name }}</h3>
+        <p class="text-muted mb-0">Session {{ session.session_number }} · {{ session.date }} · {{ session.start_time }} - {{ session.end_time }}</p>
+        {% if session.started_at and session.ended_at %}
+          <small class="text-muted">
+            Ran from {{ session.started_at|date:"H:i" }} to {{ session.ended_at|date:"H:i" }}
+          </small>
+        {% endif %}
+      </div>
+      <div>
+        <a href="{% url 'session-home' session.id %}" class="btn btn-outline-secondary">Back to Session</a>
+      </div>
+    </div>
+
+    {% if messages %}
+    <div class="mb-3">
+      {% for message in messages %}
+        <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+          {{ message }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="alert alert-info">
+      <strong>Edit the results below</strong> to reflect what actually happened during the session.
+      Adjust roles, hours, and add notes as needed, then click <em>Save Changes</em>.
+    </div>
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead class="table-dark">
+            <tr>
+              <th>Official</th>
+              <th>Role</th>
+              <th>Hours Worked</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+            <tr>
+              <td>
+                <strong>{{ log.official.get_full_name|default:log.official.username }}</strong>
+                <div class="small text-muted">{{ log.official.email }}</div>
+              </td>
+              <td>
+                <select name="role_{{ log.id }}" class="form-select">
+                  <option value="">(none)</option>
+                  {% for role in roles %}
+                    <option value="{{ role }}" {% if log.role == role %}selected{% endif %}>{{ role }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td>
+                <div class="input-group" style="max-width: 160px;">
+                  <input type="number" name="hours_{{ log.id }}" class="form-control" value="{{ log.hours_worked }}" step="0.25" min="0">
+                  <span class="input-group-text">h</span>
+                </div>
+              </td>
+              <td>
+                <input type="text" name="notes_{{ log.id }}" class="form-control" value="{{ log.notes }}" placeholder="Optional notes...">
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="4" class="text-muted">No volunteer logs for this session.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if logs %}
+      <div class="d-flex justify-content-end mt-3">
+        <button type="submit" class="btn btn-success btn-lg">Save Changes</button>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+{% endblock %}

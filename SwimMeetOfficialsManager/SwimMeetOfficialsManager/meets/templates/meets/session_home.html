@@ -4,7 +4,11 @@
 
 <div class="container" data-aos="fade-up">
   <div class="card p-4 shadow-sm">
-    <h2 class="mb-2">{{ session.meet.name }} — Session {{ session.session_number }}</h2>
+    <h2 class="mb-2">{{ session.meet.name }} — Session {{ session.session_number }}
+      <span class="badge fs-6 {% if session.status == 'in_progress' %}bg-success{% elif session.status == 'ended' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+        {{ session.get_status_display }}
+      </span>
+    </h2>
     <p class="text-muted mb-2">{{ session.date }} · {{ session.start_time }} - {{ session.end_time }}</p>
 
         <div class="d-flex align-items-center justify-content-between mt-3">
@@ -13,6 +17,24 @@
                         {% if request.user == session.meet.created_by %}
                             <a class="btn btn-sm btn-outline-primary me-2" href="{% url 'deck-assignments' session.id %}">Manage Deck Assignments</a>
                         {% endif %}
+
+                    {% if request.user == session.meet.created_by %}
+                        {% if session.status == 'not_started' %}
+                            <form method="post" action="{% url 'start-session' session.id %}" style="display:inline" onsubmit="return confirm('Start this session? This will begin tracking volunteer hours for all checked-in officials.')">
+                                {% csrf_token %}
+                                <button class="btn btn-success me-2" type="submit">▶ Start Session</button>
+                            </form>
+                        {% elif session.status == 'in_progress' %}
+                            <a href="{% url 'session-simulation' session.id %}" class="btn btn-info me-2">📊 View Simulation</a>
+                            <form method="post" action="{% url 'end-session' session.id %}" style="display:inline" onsubmit="return confirm('End this session? This will finalize volunteer hours.')">
+                                {% csrf_token %}
+                                <button class="btn btn-danger me-2" type="submit">⏹ End Session</button>
+                            </form>
+                        {% elif session.status == 'ended' %}
+                            <a href="{% url 'session-results' session.id %}" class="btn btn-primary me-2">📝 Edit Results</a>
+                            <a href="{% url 'session-simulation' session.id %}" class="btn btn-outline-info me-2">View Summary</a>
+                        {% endif %}
+                    {% endif %}
 
                     {% if user_assignment %}
                         {% if session.date == today %}

@@ -1,0 +1,246 @@
+{% extends "meets/layout.html" %}
+
+{% block title %}Session Simulation — {{ session }}{% endblock %}
+
+{% block body %}
+<div class="container mt-4">
+  <div class="card p-4 shadow-sm">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h3 class="mb-1">{{ session.meet.name }} — Session {{ session.session_number }}</h3>
+        <span class="badge {% if session.status == 'in_progress' %}bg-success{% elif session.status == 'ended' %}bg-secondary{% else %}bg-warning text-dark{% endif %} fs-6">
+          {{ session.get_status_display }}
+        </span>
+      </div>
+      <div>
+        {% if is_running and request.user == session.meet.created_by %}
+          <form method="post" action="{% url 'end-session' session.id %}" style="display:inline" onsubmit="return confirm('End this session? This will finalize volunteer hours.')">
+            {% csrf_token %}
+            <button class="btn btn-danger">End Session</button>
+          </form>
+        {% endif %}
+        {% if session.status == 'ended' and request.user == session.meet.created_by %}
+          <a href="{% url 'session-results' session.id %}" class="btn btn-primary">Edit Results</a>
+        {% endif %}
+        {% if request.user == session.meet.created_by %}
+          <a href="{% url 'deck-assignments' session.id %}" class="btn btn-outline-primary">Manage Deck</a>
+        {% endif %}
+        <a href="{% url 'session-home' session.id %}" class="btn btn-outline-secondary">Back</a>
+      </div>
+    </div>
+
+    <!-- Timer & Progress -->
+    <div class="card bg-light p-3 mb-4">
+      <div class="row text-center">
+        <div class="col-md-4">
+          <div class="text-muted small">Elapsed</div>
+          <div class="h4 mb-0" id="elapsed-time">{{ elapsed_minutes }} min</div>
+        </div>
+        <div class="col-md-4">
+          <div class="text-muted small">Progress</div>
+          <div class="progress mt-2" style="height: 24px;">
+            <div class="progress-bar bg-primary progress-bar-striped {% if is_running %}progress-bar-animated{% endif %}" id="progress-bar" role="progressbar" style="width: {{ progress_pct }}%;" aria-valuenow="{{ progress_pct }}" aria-valuemin="0" aria-valuemax="100">
+              <span id="progress-label">{{ progress_pct }}%</span>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="text-muted small">Remaining</div>
+          <div class="h4 mb-0" id="remaining-time">{{ remaining_minutes }} min</div>
+        </div>
+      </div>
+      <div class="text-center mt-2">
+        <span class="text-muted small">Block <span id="current-block">{{ current_block|add:1 }}</span> of {{ total_blocks }} ({{ block_minutes }}-min blocks)</span>
+      </div>
+    </div>
+
+    <!-- Officials on Deck -->
+    <h5>Officials on Deck</h5>
+    <div class="table-responsive">
+      <table class="table table-hover" id="officials-table">
+        <thead class="table-dark">
+          <tr>
+            <th>Official</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Hours So Far</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for od in officials_data %}
+          <tr id="official-{{ od.official.id }}" class="{% if od.on_break %}table-warning{% endif %}">
+            <td>{{ od.official.get_full_name|default:od.official.username }}</td>
+            <td>{{ od.role|default:"—" }}</td>
+            <td>
+              {% if od.on_break %}
+                <span class="badge bg-warning text-dark">On Break</span>
+              {% else %}
+                <span class="badge bg-success">Active</span>
+              {% endif %}
+            </td>
+            <td><span class="hours-val">{{ od.hours_so_far }}</span> h</td>
+            <td>
+              <button class="btn btn-sm btn-outline-secondary toggle-break" data-official-id="{{ od.official.id }}">
+                {% if od.on_break %}Back to Work{% else %}Put on Break{% endif %}
+              </button>
+              <button class="btn btn-sm btn-outline-danger checkout" data-official-id="{{ od.official.id }}">Check Out</button>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="5" class="text-muted">No deck assignments. <a href="{% url 'deck-assignments' session.id %}">Assign officials</a> first.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Add Official -->
+    <h5>Add Official</h5>
+    <form id="add-official-form" class="row g-3">
+      <div class="col-md-4">
+        <input type="text" class="form-control" id="member-id" placeholder="Member ID" required>
+      </div>
+      <div class="col-md-4">
+        <select class="form-select" id="role-select" required>
+          <option value="">Select Role</option>
+          <option value="Starter">Starter</option>
+          <option value="Deck Referee">Deck Referee</option>
+          <option value="Chief Judge">Chief Judge</option>
+          <option value="Stroke & Turn">Stroke & Turn</option>
+          <option value="Admin Official">Admin Official</option>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <button type="submit" class="btn btn-primary">Add & Check In</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if is_running %}
+<script>
+(function(){
+  var dataUrl = "{% url 'session-simulation-data' session.id %}";
+  var toggleBreakUrl = "{% url 'toggle-break' session.id 0 %}".replace('/0/', '/');
+  var checkoutUrl = "{% url 'checkout-official' session.id 0 %}".replace('/0/', '/');
+  var addOfficialUrl = "{% url 'add-official' session.id %}";
+  
+  function formatMinutes(m) {
+    var h = Math.floor(m / 60);
+    var mins = m % 60;
+    if (h > 0) return h + 'h ' + mins + 'm';
+    return m + ' min';
+  }
+  
+  function update() {
+    fetch(dataUrl, {credentials: 'same-origin'})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        // Update timer
+        document.getElementById('elapsed-time').textContent = formatMinutes(data.elapsed_minutes);
+        document.getElementById('remaining-time').textContent = formatMinutes(data.remaining_minutes);
+        document.getElementById('progress-bar').style.width = data.progress_pct + '%';
+        document.getElementById('progress-label').textContent = data.progress_pct + '%';
+        
+        // Update officials
+        data.officials.forEach(function(o){
+          var row = document.getElementById('official-' + o.id);
+          if (!row) return;
+          var cells = row.querySelectorAll('td');
+          cells[1].textContent = o.role || '—';
+          if (o.on_break) {
+            row.className = 'table-warning';
+            cells[2].innerHTML = '<span class="badge bg-warning text-dark">On Break</span>';
+            cells[4].querySelector('.toggle-break').textContent = 'Back to Work';
+          } else {
+            row.className = '';
+            cells[2].innerHTML = '<span class="badge bg-success">Active</span>';
+            cells[4].querySelector('.toggle-break').textContent = 'Put on Break';
+          }
+          cells[3].querySelector('.hours-val').textContent = o.hours_so_far;
+        });
+
+        // If session ended, stop polling
+        if (data.status === 'ended') {
+          clearInterval(pollInterval);
+          var bar = document.getElementById('progress-bar');
+          bar.classList.remove('progress-bar-animated');
+          bar.style.width = '100%';
+          document.getElementById('progress-label').textContent = 'Session Ended';
+        }
+      })
+      .catch(function(err){ console.error('Simulation poll error:', err); });
+  }
+
+  // Toggle break
+  document.addEventListener('click', function(e){
+    if (e.target.classList.contains('toggle-break')) {
+      e.preventDefault();
+      var oid = e.target.getAttribute('data-official-id');
+      fetch(toggleBreakUrl.replace('/0/', '/' + oid + '/'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}
+      }).then(update);
+    }
+  });
+
+  // Checkout
+  document.addEventListener('click', function(e){
+    if (e.target.classList.contains('checkout')) {
+      e.preventDefault();
+      if (!confirm('Check out this official?')) return;
+      var oid = e.target.getAttribute('data-official-id');
+      fetch(checkoutUrl.replace('/0/', '/' + oid + '/'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}
+      }).then(function(){
+        document.getElementById('official-' + oid).remove();
+      });
+    }
+  });
+
+  // Add official
+  document.getElementById('add-official-form').addEventListener('submit', function(e){
+    e.preventDefault();
+    var formData = new FormData();
+    formData.append('member_id', document.getElementById('member-id').value);
+    formData.append('role', document.getElementById('role-select').value);
+    fetch(addOfficialUrl, {
+      method: 'POST',
+      body: formData,
+      credentials: 'same-origin'
+    }).then(function(r){ return r.json(); }).then(function(data){
+      if (data.success) {
+        // Add row to table
+        var tbody = document.querySelector('#officials-table tbody');
+        var row = document.createElement('tr');
+        row.id = 'official-' + data.official.id;
+        row.innerHTML = `
+          <td>${data.official.name}</td>
+          <td>${data.official.role}</td>
+          <td><span class="badge bg-success">Active</span></td>
+          <td><span class="hours-val">0</span> h</td>
+          <td>
+            <button class="btn btn-sm btn-outline-secondary toggle-break" data-official-id="${data.official.id}">Put on Break</button>
+            <button class="btn btn-sm btn-outline-danger checkout" data-official-id="${data.official.id}">Check Out</button>
+          </td>
+        `;
+        tbody.appendChild(row);
+        document.getElementById('member-id').value = '';
+        document.getElementById('role-select').value = '';
+      } else {
+        alert(data.error);
+      }
+    });
+  });
+
+  var pollInterval = setInterval(update, 10000); // Poll every 10 seconds
+})();
+</script>
+{% endif %}
+
+{% endblock %}

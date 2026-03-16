@@ -44,24 +44,6 @@
         </div>
         </form>
         
-        <hr>
-        <h4>Officials by Session</h4>
-        <div class="mt-2">
-            {% for session in sessions %}
-                <div class="mb-2">
-                    <strong>Session {{ session.session_number }}:</strong>
-                    {% if session.joined_assignments %}
-                        <span class="small text-muted">
-                        {% for a in session.joined_assignments %}
-                            <span class="me-2">{{ a.official.get_full_name|default:a.official.username }}{% if a.official == meet.created_by %} (Referee){% endif %}</span>
-                        {% endfor %}
-                        </span>
-                    {% else %}
-                        <span class="text-muted small">No officials joined</span>
-                    {% endif %}
-                </div>
-            {% endfor %}
-        </div>
     </div>
 </div>
 <!-- Add/Edit Session Modal -->
