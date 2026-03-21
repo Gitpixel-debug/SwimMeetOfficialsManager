@@ -58,10 +58,48 @@
                         </div>
 
                         <!-- Sessions -->
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label fw-semibold">Number of Sessions</label>
                             {{ form.num_sessions }}
                             {{ form.num_sessions.errors }}
+                        </div>
+
+                        <!-- Course Type & Pools -->
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Course Type</label>
+                                {{ form.course_type }}
+                                {{ form.course_type.errors }}
+                                <div class="form-text">SCY = Short Course Yards, SCM = Short Course Meters, LCM = Long Course Meters</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Number of Pools</label>
+                                {{ form.num_pools }}
+                                {{ form.num_pools.errors }}
+                                <div class="form-text">Officials are assigned per pool.</div>
+                            </div>
+                        </div>
+
+                        <!-- Meet Options -->
+                        <div class="row mb-4">
+                            <div class="col-md-6">
+                                <div class="form-check">
+                                    {{ form.offline_mode }}
+                                    <label class="form-check-label fw-semibold" for="{{ form.offline_mode.id_for_label }}">
+                                        Offline Mode
+                                    </label>
+                                </div>
+                                <div class="form-text">Facility has poor internet. Join codes will be displayed on-screen instead of emailed.</div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check">
+                                    {{ form.has_relay_events }}
+                                    <label class="form-check-label fw-semibold" for="{{ form.has_relay_events.id_for_label }}">
+                                        Has Relay Events
+                                    </label>
+                                </div>
+                                <div class="form-text">If checked, you can mark which sessions have relay starts. A Relay Start Checker will be needed.</div>
+                            </div>
                         </div>
 
                         <!-- Submit -->

@@ -46,6 +46,7 @@
         <thead class="table-dark">
           <tr>
             <th>Official</th>
+            {% if num_pools > 1 %}<th>Pool</th>{% endif %}
             <th>Role</th>
             <th>Status</th>
             <th>Hours So Far</th>
@@ -56,6 +57,7 @@
           {% for od in officials_data %}
           <tr id="official-{{ od.official.id }}" class="{% if od.on_break %}table-warning{% endif %}">
             <td>{{ od.official.get_full_name|default:od.official.username }}</td>
+            {% if num_pools > 1 %}<td>Pool {{ od.pool_number|default:1 }}</td>{% endif %}
             <td>{{ od.role|default:"—" }}</td>
             <td>
               {% if od.on_break %}
@@ -74,7 +76,7 @@
           </tr>
           {% empty %}
           <tr>
-            <td colspan="5" class="text-muted">No deck assignments. <a href="{% url 'deck-assignments' session.id %}">Assign officials</a> first.</td>
+            <td colspan="{% if num_pools > 1 %}6{% else %}5{% endif %}" class="text-muted">No deck assignments. <a href="{% url 'deck-assignments' session.id %}">Assign officials</a> first.</td>
           </tr>
           {% endfor %}
         </tbody>

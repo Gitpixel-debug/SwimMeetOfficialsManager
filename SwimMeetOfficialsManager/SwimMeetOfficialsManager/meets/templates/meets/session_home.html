@@ -11,6 +11,18 @@
     </h2>
     <p class="text-muted mb-2">{{ session.date }} · {{ session.start_time }} - {{ session.end_time }}</p>
 
+    {% if session.meet.offline_mode %}
+    <div class="alert alert-warning py-2 mb-2">
+      <strong>Offline Mode:</strong> This facility has limited internet. Join codes are displayed on-screen when sent — email is disabled. Meet join code: <strong>{{ session.meet.join_code }}</strong>
+    </div>
+    {% endif %}
+
+    {% if session.has_relay_starts %}
+    <div class="alert alert-info py-2 mb-2">
+      <strong>Relay Starts:</strong> This session includes relay events. A Relay Start Checker is required for each pool.
+    </div>
+    {% endif %}
+
         <div class="d-flex align-items-center justify-content-between mt-3">
             <div>
                         <a class="btn btn-outline-secondary me-2" href="{% url 'meet-home' session.meet.id %}">Back to Meet</a>

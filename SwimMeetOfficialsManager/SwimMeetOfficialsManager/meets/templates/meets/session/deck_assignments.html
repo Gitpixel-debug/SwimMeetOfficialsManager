@@ -25,6 +25,23 @@
 
     <hr>
 
+    {% if extra_roles or num_pools > 1 %}
+    <div class="alert alert-info">
+      <strong>Additional Roles for This Session:</strong>
+      <ul class="mb-0 mt-1">
+        {% if 'Runner' in extra_roles %}
+        <li><strong>Runner</strong> — Required for LCM (Long Course) meets. Stroke &amp; Turn officials are qualified. Assign one Runner per pool.</li>
+        {% endif %}
+        {% if 'Relay Start Checker' in extra_roles %}
+        <li><strong>Relay Start Checker</strong> — Required when session has relay starts. Stroke &amp; Turn officials are qualified. Assign one per pool.</li>
+        {% endif %}
+        {% if num_pools > 1 %}
+        <li>This meet has <strong>{{ num_pools }} pools</strong>. Each pool requires its own set of officials.</li>
+        {% endif %}
+      </ul>
+    </div>
+    {% endif %}
+
     <form method="post" id="save-form">{% csrf_token %}
       <input type="hidden" name="action" value="save">
       <input type="hidden" name="assignments" id="assignments-input">
@@ -34,6 +51,7 @@
           <thead>
             <tr>
               <th>Official</th>
+              {% if num_pools > 1 %}<th>Pool</th>{% endif %}
               <th>Suggested Role</th>
               <th>Assigned Role</th>
               <th>Break Pattern</th>
@@ -41,8 +59,9 @@
           </thead>
           <tbody>
             {% for sa in checked %}
-            <tr data-official-id="{{ sa.official.id }}">
+            <tr data-official-id="{{ sa.official.id }}" data-pool-number="{{ sa.pool_number|default:1 }}">
               <td>{{ sa.official.get_full_name|default:sa.official.username }}</td>
+              {% if num_pools > 1 %}<td>Pool {{ sa.pool_number|default:1 }}</td>{% endif %}
               
               
               
@@ -86,6 +105,7 @@
     const out = {};
     rows.forEach(function(r){
       const id = r.getAttribute('data-official-id');
+      const poolNum = parseInt(r.getAttribute('data-pool-number') || '1', 10);
       const role = r.querySelector('.assigned-role').value;
       const breakVal = r.querySelector('.break-length').value || '';
       let breaks = [];
@@ -95,7 +115,7 @@
           breaks = [num];
         }
       }
-      out[id] = {role: role, break_schedule: breaks};
+      out[id] = {role: role, pool_number: poolNum, break_schedule: breaks};
     });
     return out;
   }
