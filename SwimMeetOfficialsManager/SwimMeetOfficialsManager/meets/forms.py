@@ -14,6 +14,7 @@ class MeetCreateForm(forms.ModelForm):
             "end_date",
             "description",
             "num_sessions",
+            "course_type",
         ]
 
         widgets = {
@@ -23,6 +24,7 @@ class MeetCreateForm(forms.ModelForm):
             "name": forms.TextInput(attrs={"class": "form-control form-control-lg"}),
             "location": forms.TextInput(attrs={"class": "form-control form-control-lg"}),
             "num_sessions": forms.NumberInput(attrs={"class": "form-control w-25", "min": 1}),
+            "course_type": forms.Select(attrs={"class": "form-select w-auto"}),
         }
 
 
@@ -35,11 +37,13 @@ class MeetCreateForm(forms.ModelForm):
 class SessionEditForm(forms.ModelForm):
     class Meta:
         model = Session
-        fields = ['session_number', 'date', 'start_time', 'end_time']
+        fields = ['session_number', 'date', 'start_time', 'end_time', 'num_pools', 'has_relays']
         widgets = {
-            'date': forms.DateInput(attrs={'type': 'date'}),
-            'start_time': forms.TimeInput(attrs={'type': 'time'}),
-            'end_time': forms.TimeInput(attrs={'type': 'time'})
+            'date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
+            'start_time': forms.TimeInput(attrs={'type': 'time', 'class': 'form-control'}),
+            'end_time': forms.TimeInput(attrs={'type': 'time', 'class': 'form-control'}),
+            'num_pools': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 10}),
+            'has_relays': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 
 class CSVUploadForm(forms.Form):

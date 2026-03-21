@@ -5,8 +5,8 @@ from django.db import transaction
 from django.db.models import Sum
 from ..models import Session, SessionAssignment, DeckAssignment, User, RosterEntry, RosterCertification
 
-# role constants and required counts
-ROLE_COUNTS = {
+# Base required role counts per pool (for a standard session)
+BASE_ROLE_COUNTS = {
     'Starter': 1,
     'Deck Referee': 1,
     'Chief Judge': 1,
@@ -14,7 +14,7 @@ ROLE_COUNTS = {
     'Admin Official': 1,
 }
 
-# mapping certification codes to roles
+# Primary cert-to-role mapping (for the assignment algorithm)
 CERT_ROLE_MAP = {
     'SR-C': 'Starter', 'SR-A': 'Starter',
     'DR-C': 'Deck Referee', 'DR-A': 'Deck Referee',
@@ -22,6 +22,48 @@ CERT_ROLE_MAP = {
     'ST-C': 'Stroke & Turn', 'ST-A': 'Stroke & Turn',
     'AO-C': 'Admin Official', 'AO-A': 'Admin Official',
 }
+
+# All roles each cert code qualifies for (superset; used for display / search)
+CERT_QUALIFIED_ROLES = {
+    'SR-C': ['Starter'],
+    'SR-A': ['Starter'],
+    'DR-C': ['Deck Referee'],
+    'DR-A': ['Deck Referee'],
+    'CJ-C': ['Chief Judge'],
+    'CJ-A': ['Chief Judge'],
+    # ST officials can also run as Runner (LCM only) and Relay Start Checker (relay sessions)
+    'ST-C': ['Stroke & Turn', 'Runner', 'Relay Start Checker'],
+    'ST-A': ['Stroke & Turn', 'Runner', 'Relay Start Checker'],
+    'AO-C': ['Admin Official'],
+    'AO-A': ['Admin Official'],
+}
+
+
+def get_session_role_counts(session):
+    """Return role counts for this session, adding LCM / relay-specific roles."""
+    counts = dict(BASE_ROLE_COUNTS)
+    if getattr(getattr(session, 'meet', None), 'course_type', 'LCM') == 'LCM':
+        counts['Runner'] = 1
+    if getattr(session, 'has_relays', True):
+        counts['Relay Start Checker'] = 1
+    return counts
+
+
+def get_qualified_roles(user, session=None):
+    """Return role names this user qualifies for, filtered by session context."""
+    codes = _official_cert_codes(user)
+    is_lcm = getattr(getattr(session, 'meet', None), 'course_type', 'LCM') == 'LCM' if session else True
+    has_relays = getattr(session, 'has_relays', True) if session else True
+    roles = []
+    for code in codes:
+        for role in CERT_QUALIFIED_ROLES.get(code, []):
+            if role == 'Runner' and not is_lcm:
+                continue
+            if role == 'Relay Start Checker' and not has_relays:
+                continue
+            if role not in roles:
+                roles.append(role)
+    return roles
 
 
 def _parse_cert_date(val):
@@ -55,96 +97,105 @@ def _official_cert_codes(user):
 
 def generate_deck_assignments(session):
     """
-    Generate assignments for a session.
-    Returns dict: {official_id: {'role': role, 'break_schedule': [...]} }
+    Generate assignments for a session, one set per pool.
+    Returns dict: {official_id: {'role': role, 'pool': pool_num, 'break_schedule': [...]} }
     """
-    # Consider only officials checked-in for the session
+    num_pools = getattr(session, 'num_pools', 1)
+    role_counts = get_session_role_counts(session)
+    is_lcm = getattr(getattr(session, 'meet', None), 'course_type', 'LCM') == 'LCM'
+    has_relays = getattr(session, 'has_relays', True)
+
     checked = SessionAssignment.objects.filter(session=session, checked_in=True).select_related('official')
     officials = [sa.official for sa in checked]
 
-    # build eligibility
-    eligible = {}
-    for o in officials:
-        codes = _official_cert_codes(o)
-        eligible[o.id] = codes
+    def build_eligibility_pools(candidates):
+        cp = defaultdict(list)
+        ap = defaultdict(list)
+        for o in candidates:
+            codes = _official_cert_codes(o)
+            for code in codes:
+                role = CERT_ROLE_MAP.get(code)
+                if role:
+                    if code.endswith('-C'):
+                        cp[role].append(o)
+                    elif code.endswith('-A'):
+                        ap[role].append(o)
+            # ST officials also qualify for Runner / Relay Start Checker
+            if 'ST-C' in codes:
+                if is_lcm:
+                    cp['Runner'].append(o)
+                if has_relays:
+                    cp['Relay Start Checker'].append(o)
+            elif 'ST-A' in codes:
+                if is_lcm:
+                    ap['Runner'].append(o)
+                if has_relays:
+                    ap['Relay Start Checker'].append(o)
+        # deduplicate per role
+        for r in list(cp.keys()):
+            seen = set()
+            cp[r] = [o for o in cp[r] if o.id not in seen and not seen.add(o.id)]
+        for r in list(ap.keys()):
+            seen = set()
+            ap[r] = [o for o in ap[r] if o.id not in seen and not seen.add(o.id)]
+        return cp, ap
 
-    # helper: find officials eligible for a role with certified vs apprentice separation
-    certified_pool = defaultdict(list)
-    apprentice_pool = defaultdict(list)
-    for o in officials:
-        codes = eligible.get(o.id, set())
-        for code in codes:
-            # map code to role if possible
-            role = CERT_ROLE_MAP.get(code)
-            if not role:
-                continue
-            if code.endswith('-C'):
-                certified_pool[role].append(o)
-            elif code.endswith('-A'):
-                apprentice_pool[role].append(o)
-
-    # sorting by historical volunteer hours ascending (prefer low hours)
-    def sort_candidates(lst):
+    def sort_by_hours(lst):
         return sorted(lst, key=lambda u: float(getattr(u, 'total_volunteer_hours', 0) or 0))
 
-    for r in certified_pool:
-        certified_pool[r] = sort_candidates(certified_pool[r])
-    for r in apprentice_pool:
-        apprentice_pool[r] = sort_candidates(apprentice_pool[r])
-
     assignments = {}
-    assigned_officials = set()
+    assigned_officials = set()  # globally assigned across all pools
 
-    # 1) satisfy required certified roles first
-    for role, count in ROLE_COUNTS.items():
-        need = count
-        assigned = []
-        certs = certified_pool.get(role, [])
-        while need > 0 and certs:
-            o = certs.pop(0)
-            if o.id in assigned_officials:
-                continue
-            assignments[o.id] = {'role': role, 'break_schedule': []}
-            assigned_officials.add(o.id)
-            assigned.append(o)
-            need -= 1
+    for pool in range(1, num_pools + 1):
+        pool_candidates = [o for o in officials if o.id not in assigned_officials]
+        certified_pool, apprentice_pool = build_eligibility_pools(pool_candidates)
+        for r in certified_pool:
+            certified_pool[r] = sort_by_hours(certified_pool[r])
+        for r in apprentice_pool:
+            apprentice_pool[r] = sort_by_hours(apprentice_pool[r])
 
-        # 2) if still need, fill with apprentices only if at least one certified already exists
-        if need > 0:
-            apps = apprentice_pool.get(role, [])
-            # allow apprentices only if we already have >=1 certified assigned for this role
-            if assigned or (count > 1 and any(v.get('role') == role for v in assignments.values())):
-                while need > 0 and apps:
-                    o = apps.pop(0)
-                    if o.id in assigned_officials:
-                        continue
-                    assignments[o.id] = {'role': role, 'break_schedule': []}
-                    assigned_officials.add(o.id)
-                    need -= 1
+        pool_assigned = set()
 
-    # 3) fill remaining slots (if any roles not satisfied) with any available officials not yet assigned, trying to avoid conflicts
-    unassigned_officials = [o for o in officials if o.id not in assigned_officials]
-    unassigned_officials = sort_candidates(unassigned_officials)
-    for role, count in ROLE_COUNTS.items():
-        current = len([1 for v in assignments.values() if v['role'] == role])
-        need = count - current
-        while need > 0 and unassigned_officials:
-            o = unassigned_officials.pop(0)
-            if o.id in assigned_officials:
-                continue
-            # check if this official conflicts (already assigned another role)
-            if o.id in assignments:
-                continue
-            assignments[o.id] = {'role': role, 'break_schedule': []}
-            assigned_officials.add(o.id)
-            need -= 1
+        for role, count in role_counts.items():
+            need = count
+            assigned_this_role = []
+            certs = [o for o in certified_pool.get(role, []) if o.id not in pool_assigned]
+            while need > 0 and certs:
+                o = certs.pop(0)
+                assignments[o.id] = {'role': role, 'pool': pool, 'break_schedule': []}
+                assigned_officials.add(o.id)
+                pool_assigned.add(o.id)
+                assigned_this_role.append(o)
+                need -= 1
 
-    # 4) create break schedules: naive even spacing — for simplicity, assign one break slot per official where possible
-    # determine session length and default break windows (not precise times)
-    total_slots = sum(ROLE_COUNTS.values())
+            if need > 0:
+                apps = [o for o in apprentice_pool.get(role, []) if o.id not in pool_assigned]
+                if assigned_this_role or (count > 1 and any(
+                    v.get('role') == role and v.get('pool') == pool for v in assignments.values()
+                )):
+                    while need > 0 and apps:
+                        o = apps.pop(0)
+                        assignments[o.id] = {'role': role, 'pool': pool, 'break_schedule': []}
+                        assigned_officials.add(o.id)
+                        pool_assigned.add(o.id)
+                        need -= 1
+
+        # fill unassigned candidates into any unfilled roles for this pool
+        remaining = sort_by_hours([o for o in pool_candidates if o.id not in pool_assigned])
+        for role, count in role_counts.items():
+            current = sum(1 for v in assignments.values() if v['role'] == role and v.get('pool') == pool)
+            need = count - current
+            while need > 0 and remaining:
+                o = remaining.pop(0)
+                if o.id in pool_assigned:
+                    continue
+                assignments[o.id] = {'role': role, 'pool': pool, 'break_schedule': []}
+                assigned_officials.add(o.id)
+                pool_assigned.add(o.id)
+                need -= 1
+
     for idx, (oid, info) in enumerate(assignments.items()):
-        # simple pattern: distribute break positions as indices
-        info['break_schedule'] = [idx % 2]  # placeholder: single break pattern
+        info['break_schedule'] = [idx % 2]
 
     return assignments
 
@@ -169,6 +220,7 @@ def finalize_and_save_assignments(session, assignments):
             session=session,
             official=user,
             role=info.get('role') or '',
+            pool_number=int(info.get('pool', 1) or 1),
             break_schedule=json.dumps(info.get('break_schedule', []))
         )
 

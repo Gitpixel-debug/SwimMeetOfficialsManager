@@ -66,6 +66,13 @@ class Meet(models.Model):
 
     num_sessions = models.PositiveIntegerField(default=1)
 
+    COURSE_CHOICES = [
+        ('LCM', 'Long Course Metres (LCM)'),
+        ('SCM', 'Short Course Metres (SCM)'),
+        ('SCY', 'Short Course Yards (SCY)'),
+    ]
+    course_type = models.CharField(max_length=3, choices=COURSE_CHOICES, default='LCM')
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def save(self, *args, **kwargs):
