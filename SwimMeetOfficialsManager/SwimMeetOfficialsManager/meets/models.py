@@ -215,6 +215,8 @@ class DeckAssignment(models.Model):
     # JSON-like break schedule stored as text: list of break slot strings or indices
     break_schedule = models.TextField(blank=True, default='[]')
     on_break = models.BooleanField(default=False)
+    break_started_at = models.DateTimeField(null=True, blank=True)
+    break_time_total = models.FloatField(default=0)  # accumulated break seconds
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

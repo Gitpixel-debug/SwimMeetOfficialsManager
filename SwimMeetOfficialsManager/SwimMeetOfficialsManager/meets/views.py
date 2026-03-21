@@ -164,6 +164,55 @@ def session_home(request, session_id):
 
 
 @login_required
+@require_POST
+def referee_check_in(request, session_id, assignment_id):
+    """Allow the meet referee to check in an official."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return HttpResponseForbidden('Not allowed')
+    sa = get_object_or_404(SessionAssignment, pk=assignment_id, session=session)
+    sa.checked_in = True
+    sa.save()
+    messages.success(request, f'{sa.official.get_full_name() or sa.official.username} checked in.')
+    return redirect('session-home', session_id=session.id)
+
+
+@login_required
+@require_POST
+def referee_checkout_session(request, session_id, assignment_id):
+    """Remove an official from the session. Preserves volunteer hours in the log."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return HttpResponseForbidden('Not allowed')
+    sa = get_object_or_404(SessionAssignment, pk=assignment_id, session=session)
+    official_name = sa.official.get_full_name() or sa.official.username
+
+    # Snapshot hours if session is running
+    if session.status == 'in_progress' and session.started_at:
+        now = timezone.now()
+        elapsed_sec = max((now - session.started_at).total_seconds(), 0)
+        da = DeckAssignment.objects.filter(session=session, official=sa.official).first()
+        break_sec = 0
+        if da:
+            break_sec = da.break_time_total
+            if da.on_break and da.break_started_at:
+                break_sec += (now - da.break_started_at).total_seconds()
+        hours = round(max(elapsed_sec - break_sec, 0) / 3600, 2)
+        # Preserve hours in VolunteerLog
+        vlog = VolunteerLog.objects.filter(session=session, official=sa.official).first()
+        if vlog:
+            vlog.hours_worked = hours
+            vlog.save()
+
+    # Remove deck assignments and session assignment
+    DeckAssignment.objects.filter(session=session, official=sa.official).delete()
+    sa.delete()
+
+    messages.success(request, f'{official_name} removed from session.')
+    return redirect('session-home', session_id=session.id)
+
+
+@login_required
 def deck_assignments(request, session_id):
     session = get_object_or_404(Session, pk=session_id)
     # only meet creator may manage deck (safe default)
@@ -346,6 +395,18 @@ def request_login_code(request):
     email = request.POST.get('email') or request.POST.get('email_address')
     if not email:
         return JsonResponse({'status': 'missing_email'}, status=400)
+
+    # Ensure roster is loaded before checking
+    try:
+        load_roster_if_empty()
+    except Exception:
+        pass
+
+    # Validate email exists in the official roster (authoritative source)
+    roster_exists = RosterEntry.objects.filter(email__iexact=email).exists()
+    if not roster_exists:
+        return JsonResponse({'status': 'email_not_found'}, status=400)
+
     code = _generate_code()
     # store code and expiry in session
     key = f'login_code_{email}'
@@ -381,26 +442,22 @@ def verify_login_code(request):
     if exp and dateparse.parse_datetime(exp) < timezone.now():
         return JsonResponse({'status': 'expired'}, status=400)
 
-    # find or create user by email or roster
+    # Require a RosterEntry for the email (authoritative source)
+    roster = RosterEntry.objects.filter(email__iexact=email).first()
+    if not roster:
+        return JsonResponse({'status': 'email_not_found'}, status=400)
+
+    # find or create user from roster
     User = get_user_model()
-    user = User.objects.filter(email__iexact=email).first()
-    if not user:
-        roster = RosterEntry.objects.filter(email__iexact=email).first()
-        if roster:
-            username = roster.member_id
-            user, created = User.objects.get_or_create(username=username, defaults={'email': email})
-            if created:
-                user.set_unusable_password()
-                user.first_name = roster.first_name or ''
-                user.last_name = roster.last_name or ''
-                user.save()
-        else:
-            # fallback: create user with localpart username
-            local = email.split('@', 1)[0]
-            user, created = User.objects.get_or_create(username=local, defaults={'email': email})
-            if created:
-                user.set_unusable_password()
-                user.save()
+    user, created = User.objects.get_or_create(
+        username=roster.member_id,
+        defaults={'email': email}
+    )
+    if created:
+        user.set_unusable_password()
+        user.first_name = roster.first_name or ''
+        user.last_name = roster.last_name or ''
+        user.save()
 
     # log in the user
     login(request, user)
@@ -553,7 +610,7 @@ def delete_session_csv(request, session_id):
 
 def load_roster_if_empty():
     # path to the provided CSV file (adjust if you place it elsewhere)
-    csv_path = r"c:\Users\zorro\Programming\Private Roster PNS Jan 2026.xlsx - 09.06.2025.csv"
+    csv_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'Private Roster PNS Jan 2026.xlsx - 01.09.2026.csv')
     if RosterEntry.objects.exists():
         return
     if not os.path.exists(csv_path):
@@ -696,61 +753,8 @@ def logout_view(request):
 
 
 def register(request):
-    # ensure roster is loaded into DB before handling registration
-    try:
-        load_roster_if_empty()
-    except Exception:
-        # don't block registration if roster load fails
-        pass
-    
-    if request.method == "POST":
-        member_id = request.POST.get("member_id")
-        email = request.POST.get("email")
-
-        if not member_id or not email:
-            return render(request, "meets/register.html", {
-                "message": "Enter your member ID and email."
-            })
-
-        # Validate member_id exists in roster
-        roster = None
-        try:
-            roster = RosterEntry.objects.get(member_id__iexact=member_id)
-        except RosterEntry.DoesNotExist:
-            return render(request, "meets/register.html", {
-                "message": "Invalid member ID."
-            })
-
-        # Optionally enforce roster email match if roster has an email
-        roster_email = (roster.email or '').strip()
-        if roster_email and roster_email.lower() != (email or '').strip().lower():
-            return render(request, "meets/register.html", {
-                "message": "Provided email does not match roster record."
-            })
-
-        # Check if user already registered
-        user = User.objects.filter(username=member_id).first()
-        if user:
-            return render(request, "meets/register.html", {
-                "message": "Member ID already registered."
-            })
-
-        # Create user with unusable password (passwordless flow)
-        try:
-            user = User.objects.create_user(member_id, email)
-            user.set_unusable_password()
-            user.first_name = roster.first_name or ''
-            user.last_name = roster.last_name or ''
-            user.save()
-        except IntegrityError:
-            return render(request, "meets/register.html", {
-                "message": "Registration failed. Try again."
-            })
-
-        login(request, user)
-        return HttpResponseRedirect(reverse("official-dashboard"))
-    else:
-        return render(request, "meets/register.html")
+    """Registration removed — users are created automatically from the roster on login."""
+    return redirect('login')
 
 
 # ===============================
@@ -805,8 +809,8 @@ def official_dashboard(request):
     else:
         enrollments = enrollments.filter(session__date__gt=today)
 
-    # Available meets remain independent (show upcoming meets)
-    available_meets = Meet.objects.filter(start_date__gt=today)
+    # Available meets — show all meets
+    available_meets = Meet.objects.all().order_by('-start_date')
 
     # apply search term to available meets only
     if q:
@@ -928,6 +932,12 @@ def start_session(request, session_id):
         messages.warning(request, 'Session has already been started.')
         return redirect('session-simulation', session_id=session.id)
 
+    # Validate that the session date is today
+    today = timezone.now().date()
+    if session.date != today:
+        messages.error(request, 'Session can only be started on its scheduled date.')
+        return redirect('session-home', session_id=session.id)
+
     now = timezone.now()
     session.status = 'in_progress'
     session.started_at = now
@@ -972,8 +982,12 @@ def session_simulation(request, session_id):
 
     officials_data = []
     for da in deck_assignments:
-        # Calculate hours worked so far
-        hours_so_far = round(min(elapsed_sec, total_duration_sec) / 3600, 2)
+        # Calculate hours worked so far, subtracting break time
+        total_break_sec = da.break_time_total
+        if da.on_break and da.break_started_at:
+            total_break_sec += (now - da.break_started_at).total_seconds()
+        active_sec = max(min(elapsed_sec, total_duration_sec) - total_break_sec, 0)
+        hours_so_far = round(active_sec / 3600, 2)
 
         officials_data.append({
             'official': da.official,
@@ -1012,7 +1026,12 @@ def session_simulation_data(request, session_id):
 
     officials = []
     for da in deck_assignments:
-        hours_so_far = round(min(elapsed_sec, total_duration_sec) / 3600, 2)
+        # Subtract break time from hours
+        total_break_sec = da.break_time_total
+        if da.on_break and da.break_started_at:
+            total_break_sec += (now - da.break_started_at).total_seconds()
+        active_sec = max(min(elapsed_sec, total_duration_sec) - total_break_sec, 0)
+        hours_so_far = round(active_sec / 3600, 2)
         officials.append({
             'id': da.official.id,
             'name': da.official.get_full_name() or da.official.username,
@@ -1050,15 +1069,27 @@ def end_session(request, session_id):
     started = session.started_at or timezone.make_aware(
         datetime.combine(session.date, session.start_time)
     )
-    duration_hours = max((now - started).total_seconds() / 3600, 0)
+    total_elapsed_sec = max((now - started).total_seconds(), 0)
+
+    # Build a map of break time per official from DeckAssignments
+    break_time_map = {}
+    for da in DeckAssignment.objects.filter(session=session):
+        total_break = da.break_time_total
+        if da.on_break and da.break_started_at:
+            total_break += (now - da.break_started_at).total_seconds()
+        break_time_map[da.official_id] = total_break
 
     for vlog in VolunteerLog.objects.filter(session=session):
-        vlog.hours_worked = round(duration_hours, 2)
+        break_sec = break_time_map.get(vlog.official_id, 0)
+        active_sec = max(total_elapsed_sec - break_sec, 0)
+        vlog.hours_worked = round(active_sec / 3600, 2)
         vlog.save()
 
     # Also update SessionAssignment hours
     for sa in SessionAssignment.objects.filter(session=session, checked_in=True):
-        sa.hours_worked = round(duration_hours, 2)
+        break_sec = break_time_map.get(sa.official_id, 0)
+        active_sec = max(total_elapsed_sec - break_sec, 0)
+        sa.hours_worked = round(active_sec / 3600, 2)
         sa.save()
 
     messages.success(request, 'Session ended. You can now review and edit the results.')
@@ -1076,9 +1107,70 @@ def toggle_break(request, session_id, official_id):
         return JsonResponse({'error': 'Session not in progress'}, status=400)
 
     da = get_object_or_404(DeckAssignment, session=session, official_id=official_id)
-    da.on_break = not da.on_break
+    now = timezone.now()
+    if da.on_break:
+        # Coming back from break — accumulate break time
+        if da.break_started_at:
+            da.break_time_total += (now - da.break_started_at).total_seconds()
+        da.on_break = False
+        da.break_started_at = None
+    else:
+        # Going on break — record start time
+        da.on_break = True
+        da.break_started_at = now
     da.save()
     return JsonResponse({'on_break': da.on_break})
+
+
+@login_required
+def search_officials(request, session_id):
+    """Search for officials by name and return qualified roles."""
+    session = get_object_or_404(Session, pk=session_id)
+    if request.user != session.meet.created_by:
+        return JsonResponse({'error': 'Not allowed'}, status=403)
+
+    query = request.GET.get('q', '').strip()
+    if len(query) < 2:
+        return JsonResponse({'results': []})
+
+    # Search roster entries by first or last name
+    roster_entries = RosterEntry.objects.filter(
+        Q(first_name__icontains=query) | Q(last_name__icontains=query)
+    )[:20]  # Limit to 20 results
+
+    results = []
+    for roster in roster_entries:
+        # Get qualified roles for this official
+        user = User.objects.filter(username__iexact=roster.member_id).first()
+        if user:
+            qualified_roles = list(_official_cert_codes(user))
+            # Convert cert codes to role names
+            role_names = []
+            for code in qualified_roles:
+                if code in CERT_ROLE_MAP:
+                    role_name = CERT_ROLE_MAP[code]
+                    if role_name not in role_names:
+                        role_names.append(role_name)
+            qualified_roles = role_names
+        else:
+            # If user doesn't exist yet, look at the roster directly
+            certs = roster.certifications.all()
+            qualified_roles = []
+            for cert in certs:
+                cert_upper = (cert.name or '').upper().strip()
+                if cert_upper in CERT_ROLE_MAP:
+                    role_name = CERT_ROLE_MAP[cert_upper]
+                    if role_name not in qualified_roles:
+                        qualified_roles.append(role_name)
+
+        results.append({
+            'id': roster.id,
+            'member_id': roster.member_id,
+            'name': f"{roster.first_name} {roster.last_name}".strip() or roster.member_id,
+            'qualified_roles': qualified_roles
+        })
+
+    return JsonResponse({'results': results})
 
 
 @login_required
@@ -1111,17 +1203,30 @@ def add_official(request, session_id):
         user.save()
 
     # Check if already assigned
-    if SessionAssignment.objects.filter(session=session, official=user).exists():
+    if SessionAssignment.objects.filter(session=session, official=user, checked_in=True).exists():
         return JsonResponse({'error': 'Already assigned'}, status=400)
+    # Create new session assignment (or recreate if previously checked out)
+    SessionAssignment.objects.create(session=session, official=user, hours_worked=0, checked_in=True)
 
-    # Create assignment and check in
-    sa = SessionAssignment.objects.create(session=session, official=user, hours_worked=0, checked_in=True)
+    # Create deck assignment (may have been deleted on checkout)
+    da, _ = DeckAssignment.objects.get_or_create(
+        session=session, official=user,
+        defaults={'role': role, 'on_break': False}
+    )
+    if not _:  # already existed, update role
+        da.role = role
+        da.on_break = False
+        da.break_started_at = None
+        da.save()
 
-    # Create deck assignment
-    da = DeckAssignment.objects.create(session=session, official=user, role=role, on_break=False)
-
-    # Create volunteer log
-    VolunteerLog.objects.create(session=session, official=user, role=role, hours_worked=0)
+    # Create or update volunteer log
+    vlog, _ = VolunteerLog.objects.get_or_create(
+        session=session, official=user,
+        defaults={'role': role, 'hours_worked': 0}
+    )
+    if not _:
+        vlog.role = role
+        vlog.save()
 
     return JsonResponse({'success': True, 'official': {'id': user.id, 'name': user.get_full_name() or user.username, 'role': role}})
 
@@ -1173,29 +1278,35 @@ def session_results(request, session_id):
 @login_required
 @require_POST
 def checkout_official(request, session_id, official_id):
-    """Check out an official during the session."""
+    """Remove an official from the session during simulation. Preserves volunteer hours."""
     session = get_object_or_404(Session, pk=session_id)
     if request.user != session.meet.created_by:
         return JsonResponse({'error': 'Not allowed'}, status=403)
     if session.status != 'in_progress':
         return JsonResponse({'error': 'Session not in progress'}, status=400)
 
-    sa = get_object_or_404(SessionAssignment, session=session, official_id=official_id)
-    sa.checked_in = False
-    # Calculate hours so far
+    sa = SessionAssignment.objects.filter(session=session, official_id=official_id).first()
+    if not sa:
+        return JsonResponse({'error': 'Not found'}, status=404)
+
+    # Snapshot hours into VolunteerLog before removing
     now = timezone.now()
     session_start = session.started_at or timezone.make_aware(datetime.combine(session.date, session.start_time))
-    elapsed_hours = max((now - session_start).total_seconds() / 3600, 0)
-    sa.hours_worked = round(elapsed_hours, 2)
-    sa.save()
-
-    # Update volunteer log
+    elapsed_sec = max((now - session_start).total_seconds(), 0)
+    da = DeckAssignment.objects.filter(session=session, official_id=official_id).first()
+    break_sec = 0
+    if da:
+        break_sec = da.break_time_total
+        if da.on_break and da.break_started_at:
+            break_sec += (now - da.break_started_at).total_seconds()
+    hours = round(max(elapsed_sec - break_sec, 0) / 3600, 2)
     vlog = VolunteerLog.objects.filter(session=session, official_id=official_id).first()
     if vlog:
-        vlog.hours_worked = sa.hours_worked
+        vlog.hours_worked = hours
         vlog.save()
 
-    # Remove from deck assignments
+    # Remove deck assignment and session assignment (keeps VolunteerLog)
     DeckAssignment.objects.filter(session=session, official_id=official_id).delete()
+    sa.delete()
 
     return JsonResponse({'success': True})

@@ -14,12 +14,12 @@
         <div class="d-flex align-items-center justify-content-between mt-3">
             <div>
                         <a class="btn btn-outline-secondary me-2" href="{% url 'meet-home' session.meet.id %}">Back to Meet</a>
-                        {% if request.user == session.meet.created_by %}
+                        {% if request.user == session.meet.created_by and session.status != 'ended' %}
                             <a class="btn btn-sm btn-outline-primary me-2" href="{% url 'deck-assignments' session.id %}">Manage Deck Assignments</a>
                         {% endif %}
 
                     {% if request.user == session.meet.created_by %}
-                        {% if session.status == 'not_started' %}
+                        {% if session.status == 'not_started' and session.date >= today %}
                             <form method="post" action="{% url 'start-session' session.id %}" style="display:inline" onsubmit="return confirm('Start this session? This will begin tracking volunteer hours for all checked-in officials.')">
                                 {% csrf_token %}
                                 <button class="btn btn-success me-2" type="submit">▶ Start Session</button>
@@ -50,12 +50,6 @@
                         {% endif %}
                     {% endif %}
 
-        {% if request.user == session.meet.created_by %}
-        <form method="post" action="{% url 'delete-session-csv' session.id %}" style="display:inline" onsubmit="return confirm('Delete all CSV-imported assignments for this session?')">
-            {% csrf_token %}
-            <button class="btn btn-danger" type="submit">Delete CSV</button>
-        </form>
-        {% endif %}
       </div>
     </div>
 
@@ -72,8 +66,10 @@
                 <th>Email</th>
                 <th>Certifications</th>
                 <th>Hours</th>
+                <th>Status</th>
+                {% if request.user == session.meet.created_by %}
                 <th>Actions</th>
-                <th>Check-in</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -88,25 +84,20 @@
                     {% endfor %}
                 </td>
                 <td>{{ assignment.hours_worked }}</td>
+                <td><span class="badge bg-success">Checked In</span></td>
+                {% if request.user == session.meet.created_by %}
                 <td>
-                    {% if request.user == session.meet.created_by %}
-                    <form method="post" action="{% url 'send-join-code' session.id assignment.id %}" style="display:inline">
+                    <form method="post" action="{% url 'referee-checkout-session' session.id assignment.id %}" style="display:inline"
+                          onsubmit="return confirm('Remove this official from the session?')">
                         {% csrf_token %}
-                        <button class="btn btn-sm btn-outline-primary" type="submit">Share</button>
+                        <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
                     </form>
-                    {% endif %}
                 </td>
-                <td>
-                    {% if assignment.checked_in %}
-                        <span class="badge bg-success">Checked In</span>
-                    {% else %}
-                        <span class="badge bg-secondary">Not Checked In</span>
-                    {% endif %}
-                </td>
+                {% endif %}
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7">No officials have checked in yet.</td>
+                <td colspan="{% if request.user == session.meet.created_by %}7{% else %}6{% endif %}">No officials have checked in yet.</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -160,8 +151,10 @@
                 <th>Email</th>
                 <th>Certifications</th>
                 <th>Hours</th>
-                <th>Actions</th>
                 <th>Status</th>
+                {% if request.user == session.meet.created_by %}
+                <th>Actions</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -177,24 +170,32 @@
                 </td>
                 <td>{{ a.hours_worked }}</td>
                 <td>
-                    {% if request.user == session.meet.created_by %}
-                    <form method="post" action="{% url 'send-join-code' session.id a.id %}" style="display:inline">
-                        {% csrf_token %}
-                        <button class="btn btn-sm btn-outline-primary" type="submit">Share</button>
-                    </form>
-                    {% endif %}
-                </td>
-                <td>
                     {% if a.checked_in %}
                         <span class="badge bg-success">Checked In</span>
                     {% else %}
                         <span class="badge bg-secondary">Not Checked In</span>
                     {% endif %}
                 </td>
+                {% if request.user == session.meet.created_by %}
+                <td>
+                    {% if a.checked_in %}
+                        <form method="post" action="{% url 'referee-checkout-session' session.id a.id %}" style="display:inline"
+                              onsubmit="return confirm('Remove this official from the session?')">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
+                        </form>
+                    {% else %}
+                        <form method="post" action="{% url 'referee-check-in' session.id a.id %}" style="display:inline">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-success" type="submit">Check In</button>
+                        </form>
+                    {% endif %}
+                </td>
+                {% endif %}
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7">No officials have joined this session yet.</td>
+                <td colspan="{% if request.user == session.meet.created_by %}7{% else %}6{% endif %}">No officials have joined this session yet.</td>
             </tr>
             {% endfor %}
         </tbody>

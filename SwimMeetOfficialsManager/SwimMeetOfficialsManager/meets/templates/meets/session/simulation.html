@@ -22,35 +22,20 @@
         {% if session.status == 'ended' and request.user == session.meet.created_by %}
           <a href="{% url 'session-results' session.id %}" class="btn btn-primary">Edit Results</a>
         {% endif %}
-        {% if request.user == session.meet.created_by %}
+        {% if is_running and request.user == session.meet.created_by %}
           <a href="{% url 'deck-assignments' session.id %}" class="btn btn-outline-primary">Manage Deck</a>
         {% endif %}
         <a href="{% url 'session-home' session.id %}" class="btn btn-outline-secondary">Back</a>
       </div>
     </div>
 
-    <!-- Timer & Progress -->
+    <!-- Timer -->
     <div class="card bg-light p-3 mb-4">
       <div class="row text-center">
-        <div class="col-md-4">
+        <div class="col-md-12">
           <div class="text-muted small">Elapsed</div>
           <div class="h4 mb-0" id="elapsed-time">{{ elapsed_minutes }} min</div>
         </div>
-        <div class="col-md-4">
-          <div class="text-muted small">Progress</div>
-          <div class="progress mt-2" style="height: 24px;">
-            <div class="progress-bar bg-primary progress-bar-striped {% if is_running %}progress-bar-animated{% endif %}" id="progress-bar" role="progressbar" style="width: {{ progress_pct }}%;" aria-valuenow="{{ progress_pct }}" aria-valuemin="0" aria-valuemax="100">
-              <span id="progress-label">{{ progress_pct }}%</span>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-4">
-          <div class="text-muted small">Remaining</div>
-          <div class="h4 mb-0" id="remaining-time">{{ remaining_minutes }} min</div>
-        </div>
-      </div>
-      <div class="text-center mt-2">
-        <span class="text-muted small">Block <span id="current-block">{{ current_block|add:1 }}</span> of {{ total_blocks }} ({{ block_minutes }}-min blocks)</span>
       </div>
     </div>
 
@@ -97,25 +82,25 @@
     </div>
 
     <!-- Add Official -->
-    <h5>Add Official</h5>
+    {% if request.user == session.meet.created_by and is_running %}
+    <h5>Add & Check In Official</h5>
     <form id="add-official-form" class="row g-3">
+      {% csrf_token %}
       <div class="col-md-4">
-        <input type="text" class="form-control" id="member-id" placeholder="Member ID" required>
+        <input type="text" class="form-control" id="search-name" placeholder="Search by name..." autocomplete="off">
+        <div id="search-results" class="list-group mt-2" style="display:none;"></div>
       </div>
       <div class="col-md-4">
-        <select class="form-select" id="role-select" required>
-          <option value="">Select Role</option>
-          <option value="Starter">Starter</option>
-          <option value="Deck Referee">Deck Referee</option>
-          <option value="Chief Judge">Chief Judge</option>
-          <option value="Stroke & Turn">Stroke & Turn</option>
-          <option value="Admin Official">Admin Official</option>
+        <select class="form-select" id="role-select" required disabled>
+          <option value="">Select person first</option>
         </select>
+        <div id="qualified-roles" class="small text-muted mt-2"></div>
       </div>
       <div class="col-md-4">
-        <button type="submit" class="btn btn-primary">Add & Check In</button>
+        <button type="submit" class="btn btn-primary" id="add-official-btn" disabled>Check In</button>
       </div>
     </form>
+    {% endif %}
   </div>
 </div>
 
@@ -123,9 +108,11 @@
 <script>
 (function(){
   var dataUrl = "{% url 'session-simulation-data' session.id %}";
-  var toggleBreakUrl = "{% url 'toggle-break' session.id 0 %}".replace('/0/', '/');
-  var checkoutUrl = "{% url 'checkout-official' session.id 0 %}".replace('/0/', '/');
+  var toggleBreakUrl = "{% url 'toggle-break' session.id 0 %}";
+  var checkoutUrl = "{% url 'checkout-official' session.id 0 %}";
   var addOfficialUrl = "{% url 'add-official' session.id %}";
+  var searchUrl = "{% url 'search-officials' session.id %}";
+  var csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
   
   function formatMinutes(m) {
     var h = Math.floor(m / 60);
@@ -140,9 +127,6 @@
       .then(function(data){
         // Update timer
         document.getElementById('elapsed-time').textContent = formatMinutes(data.elapsed_minutes);
-        document.getElementById('remaining-time').textContent = formatMinutes(data.remaining_minutes);
-        document.getElementById('progress-bar').style.width = data.progress_pct + '%';
-        document.getElementById('progress-label').textContent = data.progress_pct + '%';
         
         // Update officials
         data.officials.forEach(function(o){
@@ -165,10 +149,6 @@
         // If session ended, stop polling
         if (data.status === 'ended') {
           clearInterval(pollInterval);
-          var bar = document.getElementById('progress-bar');
-          bar.classList.remove('progress-bar-animated');
-          bar.style.width = '100%';
-          document.getElementById('progress-label').textContent = 'Session Ended';
         }
       })
       .catch(function(err){ console.error('Simulation poll error:', err); });
@@ -182,7 +162,7 @@
       fetch(toggleBreakUrl.replace('/0/', '/' + oid + '/'), {
         method: 'POST',
         credentials: 'same-origin',
-        headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}
+        headers: {'X-CSRFToken': csrfToken}
       }).then(update);
     }
   });
@@ -196,47 +176,125 @@
       fetch(checkoutUrl.replace('/0/', '/' + oid + '/'), {
         method: 'POST',
         credentials: 'same-origin',
-        headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}
+        headers: {'X-CSRFToken': csrfToken}
       }).then(function(){
         document.getElementById('official-' + oid).remove();
       });
     }
   });
 
-  // Add official
-  document.getElementById('add-official-form').addEventListener('submit', function(e){
-    e.preventDefault();
-    var formData = new FormData();
-    formData.append('member_id', document.getElementById('member-id').value);
-    formData.append('role', document.getElementById('role-select').value);
-    fetch(addOfficialUrl, {
-      method: 'POST',
-      body: formData,
-      credentials: 'same-origin'
-    }).then(function(r){ return r.json(); }).then(function(data){
-      if (data.success) {
-        // Add row to table
-        var tbody = document.querySelector('#officials-table tbody');
-        var row = document.createElement('tr');
-        row.id = 'official-' + data.official.id;
-        row.innerHTML = `
-          <td>${data.official.name}</td>
-          <td>${data.official.role}</td>
-          <td><span class="badge bg-success">Active</span></td>
-          <td><span class="hours-val">0</span> h</td>
-          <td>
-            <button class="btn btn-sm btn-outline-secondary toggle-break" data-official-id="${data.official.id}">Put on Break</button>
-            <button class="btn btn-sm btn-outline-danger checkout" data-official-id="${data.official.id}">Check Out</button>
-          </td>
-        `;
-        tbody.appendChild(row);
-        document.getElementById('member-id').value = '';
-        document.getElementById('role-select').value = '';
-      } else {
-        alert(data.error);
+  // Search officials
+  var selectedOfficial = null;
+  var searchNameInput = document.getElementById('search-name');
+  if (searchNameInput) {
+    searchNameInput.addEventListener('input', function(e){
+      var query = e.target.value.trim();
+      if (query.length < 2) {
+        document.getElementById('search-results').style.display = 'none';
+        return;
       }
+      fetch(searchUrl + '?q=' + encodeURIComponent(query), {
+        credentials: 'same-origin'
+      }).then(function(r){ return r.json(); }).then(function(data){
+        var resultsDiv = document.getElementById('search-results');
+        resultsDiv.innerHTML = '';
+        if (data.results.length === 0) {
+          resultsDiv.innerHTML = '<div class="list-group-item text-muted">No results</div>';
+          resultsDiv.style.display = 'block';
+          return;
+        }
+        data.results.forEach(function(o){
+          var item = document.createElement('a');
+          item.className = 'list-group-item list-group-item-action';
+          item.href = '#';
+          item.innerHTML = o.name + (o.qualified_roles.length > 0 ? ' <span class="badge bg-success ms-2">' + o.qualified_roles.join(', ') + '</span>' : '<span class="badge bg-danger ms-2">No roles</span>');
+          item.addEventListener('click', function(e){
+            e.preventDefault();
+            selectedOfficial = o;
+            document.getElementById('search-name').value = o.name;
+            document.getElementById('search-results').style.display = 'none';
+            
+            // Update role select
+            var roleSelect = document.getElementById('role-select');
+            roleSelect.innerHTML = '<option value="">Select Role</option>';
+            o.qualified_roles.forEach(function(role){
+              var opt = document.createElement('option');
+              opt.value = role;
+              opt.textContent = role;
+              roleSelect.appendChild(opt);
+            });
+            
+            if (o.qualified_roles.length === 0) {
+              roleSelect.disabled = true;
+              document.getElementById('add-official-btn').disabled = true;
+              document.getElementById('qualified-roles').innerHTML = '<span class="text-danger">Not qualified for any roles</span>';
+            } else {
+              roleSelect.disabled = false;
+              document.getElementById('add-official-btn').disabled = false;
+              document.getElementById('qualified-roles').innerHTML = 'Qualified for: ' + o.qualified_roles.join(', ');
+            }
+          });
+          resultsDiv.appendChild(item);
+        });
+        resultsDiv.style.display = 'block';
+      });
     });
-  });
+  }
+
+  // Add official
+  var addForm = document.getElementById('add-official-form');
+  if (addForm) {
+    addForm.addEventListener('submit', function(e){
+      e.preventDefault();
+      if (!selectedOfficial) {
+        alert('Please select an official');
+        return;
+      }
+      var role = document.getElementById('role-select').value;
+      if (!role) {
+        alert('Please select a role');
+        return;
+      }
+      var formData = new FormData();
+      formData.append('member_id', selectedOfficial.member_id);
+      formData.append('role', role);
+      fetch(addOfficialUrl, {
+        method: 'POST',
+        body: formData,
+        credentials: 'same-origin',
+        headers: {'X-CSRFToken': csrfToken}
+      }).then(function(r){ return r.json(); }).then(function(data){
+        if (data.success) {
+          // Add row to table
+          var tbody = document.querySelector('#officials-table tbody');
+          var row = document.createElement('tr');
+          row.id = 'official-' + data.official.id;
+          row.innerHTML = `
+            <td>${data.official.name}</td>
+            <td>${data.official.role}</td>
+            <td><span class="badge bg-success">Active</span></td>
+            <td><span class="hours-val">0</span> h</td>
+            <td>
+              <button class="btn btn-sm btn-outline-secondary toggle-break" data-official-id="${data.official.id}">Put on Break</button>
+              <button class="btn btn-sm btn-outline-danger checkout" data-official-id="${data.official.id}">Check Out</button>
+            </td>
+          `;
+          tbody.appendChild(row);
+          document.getElementById('search-name').value = '';
+          document.getElementById('role-select').innerHTML = '<option value="">Select person first</option>';
+          document.getElementById('role-select').disabled = true;
+          document.getElementById('add-official-btn').disabled = true;
+          document.getElementById('qualified-roles').innerHTML = '';
+          selectedOfficial = null;
+        } else {
+          alert(data.error || 'Error adding official');
+        }
+      }).catch(function(err){
+        console.error('Error:', err);
+        alert('Error adding official');
+      });
+    });
+  }
 
   var pollInterval = setInterval(update, 10000); // Poll every 10 seconds
 })();

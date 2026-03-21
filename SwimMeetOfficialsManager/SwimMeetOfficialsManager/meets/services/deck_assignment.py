@@ -24,23 +24,31 @@ CERT_ROLE_MAP = {
 }
 
 
+def _parse_cert_date(val):
+    """Parse a certification expiry date string (dd/mm/yyyy) into a date object."""
+    if not val:
+        return None
+    for fmt in ('%d/%m/%Y', '%m/%d/%Y', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(val.strip(), fmt).date()
+        except (ValueError, AttributeError):
+            continue
+    return None
+
+
 def _official_cert_codes(user):
-    # return set of certification codes (e.g. 'SR-C', 'AO-A') from user's certifications
-    # Certifications are stored in RosterCertification linked to RosterEntry
+    # return set of certification codes (e.g. 'SR-C', 'AO-A') from the roster
     codes = set()
     
-    # Find the RosterEntry for this user (username == member_id)
     roster = RosterEntry.objects.filter(member_id__iexact=user.username).first()
     if not roster:
         return codes
     
-    # Get all certifications for this roster entry
     for cert in roster.certifications.all():
         nm = (cert.name or '').upper().strip()
-        if nm:
-            # RosterCertification.name is already a full code like 'ao-a', 'dr-a', etc. from CSV
-            code = nm.upper()  # ensure uppercase
-            codes.add(code)
+        if not nm or nm not in CERT_ROLE_MAP:
+            continue
+        codes.add(nm)
     
     return codes
 
