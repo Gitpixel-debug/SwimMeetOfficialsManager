@@ -18,15 +18,8 @@
             <strong>Course:</strong>
             <span class="badge bg-secondary">{{ meet.course_type }}</span>
             {% if meet.num_pools > 1 %}<span class="badge bg-info text-dark ms-1">{{ meet.num_pools }} Pools</span>{% endif %}
-            {% if meet.offline_mode %}<span class="badge bg-warning text-dark ms-1">Offline Mode</span>{% endif %}
             {% if meet.has_relay_events %}<span class="badge bg-success ms-1">Relay Events</span>{% endif %}
         </p>
-
-        {% if meet.offline_mode %}
-        <div class="alert alert-warning py-2 mb-2">
-            <strong>Offline Mode:</strong> This venue has limited internet. Join codes will be displayed on-screen — email delivery is disabled.
-        </div>
-        {% endif %}
 
         <hr>
 
@@ -35,11 +28,12 @@
         <ul class="list-group">
             {% for session in sessions %}
             <li class="list-group-item d-flex justify-content-between align-items-center" 
-                data-session-id="{{ session.id }}" data-session-number="{{ session.session_number }}" data-session-date="{{ session.date }}" data-session-start="{{ session.start_time }}" data-session-end="{{ session.end_time }}" data-session-relay="{{ session.has_relay_starts|yesno:'true,false' }}" data-href="{% url 'session-home' session.id %}" style="cursor:pointer;">
+                data-session-id="{{ session.id }}" data-session-number="{{ session.session_number }}" data-session-date="{{ session.date|date:'Y-m-d' }}" data-session-start="{{ session.start_time|time:'H:i' }}" data-session-end="{{ session.end_time|time:'H:i' }}" data-session-relay="{{ session.has_relay_starts|yesno:'true,false' }}" data-session-offline="{{ session.offline_mode|yesno:'true,false' }}" data-href="{% url 'session-home' session.id %}" style="cursor:pointer;">
                 <div>
                     <label class="form-check-label">
                         <input class="form-check-input me-2" type="checkbox" name="session_ids" value="{{ session.id }}" {% if session.id in user_session_ids %}checked{% endif %}>
                         <strong>Session {{ session.session_number }}</strong>
+                        {% if session.offline_mode %}<span class="badge bg-warning text-dark ms-1">Offline</span>{% endif %}
                     </label>
                     <div class="text-muted small">{{ session.date }} · {{ session.start_time }} - {{ session.end_time }}</div>
                 </div>
@@ -92,6 +86,11 @@
                     <label class="form-check-label" for="modal-relay-starts">This session has relay starts</label>
                 </div>
                 {% endif %}
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="offline_mode" id="modal-offline-mode">
+                    <label class="form-check-label" for="modal-offline-mode">Offline Mode</label>
+                    <div class="form-text">Enable for sessions at venues with limited internet.</div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -119,6 +118,7 @@ document.addEventListener('DOMContentLoaded', function(){
             document.getElementById('modal-session-end').value = '';
             var relayCheck = document.getElementById('modal-relay-starts');
             if(relayCheck) relayCheck.checked = false;
+            document.getElementById('modal-offline-mode').checked = false;
         }
         document.getElementById('modal-error').classList.add('d-none');
         document.getElementById('modal-error').textContent = '';
@@ -139,12 +139,14 @@ document.addEventListener('DOMContentLoaded', function(){
             var start = li.getAttribute('data-session-start');
             var end = li.getAttribute('data-session-end');
             var relay = li.getAttribute('data-session-relay') === 'true';
+            var offline = li.getAttribute('data-session-offline') === 'true';
             document.getElementById('modal-session-number').value = sn;
             document.getElementById('modal-session-date').value = date;
-            document.getElementById('modal-session-start').value = start;
-            document.getElementById('modal-session-end').value = end;
+            document.getElementById('modal-session-start').value = start ? start.slice(0, 5) : '';
+            document.getElementById('modal-session-end').value = end ? end.slice(0, 5) : '';
             var relayCheck = document.getElementById('modal-relay-starts');
             if(relayCheck){ relayCheck.checked = relay; }
+            document.getElementById('modal-offline-mode').checked = offline;
             var form = document.getElementById('session-form');
             form.dataset.editId = sid;
             document.getElementById('modal-error').classList.add('d-none');
@@ -172,7 +174,8 @@ document.addEventListener('DOMContentLoaded', function(){
                 window.location.reload();
             } else {
                 var errDiv = document.getElementById('modal-error');
-                errDiv.textContent = (result.data.errors || ['Unknown error.']).join(' ');
+                var errors = result.data.errors || ['Unknown error.'];
+                errDiv.innerHTML = errors.map(function(e){ return '<div>' + e + '</div>'; }).join('');
                 errDiv.classList.remove('d-none');
             }
         })

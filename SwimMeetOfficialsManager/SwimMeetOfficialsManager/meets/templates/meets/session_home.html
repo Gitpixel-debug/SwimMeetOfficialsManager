@@ -11,9 +11,9 @@
     </h2>
     <p class="text-muted mb-2">{{ session.date }} · {{ session.start_time }} - {{ session.end_time }}</p>
 
-    {% if session.meet.offline_mode %}
+    {% if session.offline_mode %}
     <div class="alert alert-warning py-2 mb-2">
-      <strong>Offline Mode:</strong> This facility has limited internet. Join codes are displayed on-screen when sent — email is disabled. Meet join code: <strong>{{ session.meet.join_code }}</strong>
+      <strong>Offline Mode:</strong> This session has limited internet. Join codes are displayed on-screen when sent — email is disabled. Meet join code: <strong>{{ session.meet.join_code }}</strong>
     </div>
     {% endif %}
 

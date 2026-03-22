@@ -1,10 +1,10 @@
-{% extends "meets/layout.html" %}
+﻿{% extends "meets/layout.html" %}
 
 {% block body %}
 <div class="container mt-4">
   <div class="card p-4">
     <div class="d-flex justify-content-between align-items-center">
-      <h3>Deck Assignments &mdash; {{ session }}</h3>� {{ session }}</h3>
+      <h3>Deck Assignments &mdash; {{ session }}</h3>
       <div>
         <form method="post" style="display:inline">{% csrf_token %}
           <input type="hidden" name="action" value="generate">
@@ -89,7 +89,7 @@
               <strong>Pool {{ pool_num }}</strong>
               <small class="ms-auto opacity-75">Drag officials here to reassign</small>
             </div>
-            <div class="p-0">
+            <div class="p-0 pool-drop-zone" data-pool="{{ pool_num }}">
               <table class="table table-sm mb-0" id="pool-table-{{ pool_num }}">
                 <thead class="table-light">
                   <tr>
@@ -98,7 +98,7 @@
                     <th style="width:40%">Assigned Role</th>
                   </tr>
                 </thead>
-                <tbody class="pool-body" id="pool-body-{{ pool_num }}" data-pool="{{ pool_num }}" style="min-height:50px;">
+                <tbody class="pool-body" id="pool-body-{{ pool_num }}" data-pool="{{ pool_num }}">
                   {% for sa in checked %}{% if sa.pool_number == pool_num %}
                   <tr draggable="true" class="drag-row" data-official-id="{{ sa.official.id }}" data-pool-number="{{ pool_num }}">
                     <td>
@@ -133,7 +133,8 @@
 </div>
 
 <style>
-.pool-body.drop-target { background-color: #e7f1ff; outline: 2px dashed #0d6efd; }
+.pool-drop-zone { min-height: 80px; position: relative; }
+.pool-drop-zone.drop-target { background-color: #e7f1ff; outline: 2px dashed #0d6efd; }
 .drag-row { cursor: grab; }
 .drag-row.dragging { opacity: 0.4; }
 .drag-handle { cursor: grab; font-size: 1em; user-select: none; }
@@ -155,25 +156,27 @@
       });
       row.addEventListener('dragend', function(){
         row.classList.remove('dragging');
-        document.querySelectorAll('.pool-body').forEach(function(b){ b.classList.remove('drop-target'); });
+        document.querySelectorAll('.pool-drop-zone').forEach(function(z){ z.classList.remove('drop-target'); });
         dragSrcRow = null;
       });
     });
 
-    document.querySelectorAll('.pool-body').forEach(function(tbody){
-      tbody.addEventListener('dragover', function(e){
+    document.querySelectorAll('.pool-drop-zone').forEach(function(zone){
+      zone.addEventListener('dragover', function(e){
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        tbody.classList.add('drop-target');
+        zone.classList.add('drop-target');
       });
-      tbody.addEventListener('dragleave', function(e){
-        if (!tbody.contains(e.relatedTarget)){ tbody.classList.remove('drop-target'); }
+      zone.addEventListener('dragleave', function(e){
+        if (!zone.contains(e.relatedTarget)){ zone.classList.remove('drop-target'); }
       });
-      tbody.addEventListener('drop', function(e){
+      zone.addEventListener('drop', function(e){
         e.preventDefault();
-        tbody.classList.remove('drop-target');
+        zone.classList.remove('drop-target');
         if (!dragSrcRow) return;
-        dragSrcRow.setAttribute('data-pool-number', tbody.getAttribute('data-pool'));
+        var targetPool = zone.getAttribute('data-pool');
+        var tbody = zone.querySelector('.pool-body');
+        dragSrcRow.setAttribute('data-pool-number', targetPool);
         tbody.appendChild(dragSrcRow);
       });
     });

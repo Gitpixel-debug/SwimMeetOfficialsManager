@@ -73,7 +73,6 @@ class Meet(models.Model):
     num_sessions = models.PositiveIntegerField(default=1)
     course_type = models.CharField(max_length=10, choices=COURSE_CHOICES, default='SCY')
     num_pools = models.PositiveIntegerField(default=1)
-    offline_mode = models.BooleanField(default=False, help_text='Enable for venues with limited internet access')
     has_relay_events = models.BooleanField(default=False, help_text='Does this meet include relay events?')
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -115,6 +114,7 @@ class Session(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     has_relay_starts = models.BooleanField(default=False, help_text='Does this session include relay starts?')
+    offline_mode = models.BooleanField(default=False, help_text='Enable for venues with limited internet access')
 
     class Meta:
         unique_together = ("meet", "session_number")

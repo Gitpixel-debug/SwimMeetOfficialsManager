@@ -134,7 +134,8 @@ def add_session(request, meet_id):
             messages.error(request, ' '.join(errors))
             return redirect('meet-home', meet_id=meet.id)
         has_relay_starts = request.POST.get('has_relay_starts') == 'on'
-        Session.objects.create(meet=meet, session_number=sn, date=date, start_time=start_time, end_time=end_time, has_relay_starts=has_relay_starts)
+        offline_mode = request.POST.get('offline_mode') == 'on'
+        Session.objects.create(meet=meet, session_number=sn, date=date, start_time=start_time, end_time=end_time, has_relay_starts=has_relay_starts, offline_mode=offline_mode)
         if is_ajax:
             return JsonResponse({'success': True})
     return redirect('meet-home', meet_id=meet.id)
@@ -502,7 +503,7 @@ def edit_session(request, session_id):
             return redirect('meet-home', meet_id=session.meet.id)
         else:
             if is_ajax:
-                errors = [str(e) for field_errs in form.errors.values() for e in field_errs]
+                errors = [f"{field.replace('_', ' ').title()}: {e}" for field, field_errs in form.errors.items() for e in field_errs]
                 return JsonResponse({'success': False, 'errors': errors}, status=400)
             messages.error(request, 'Please correct the session form errors.')
     # GET or failed non-AJAX POST: redirect back to meet home instead of separate page
@@ -526,7 +527,7 @@ def send_join_code_view(request, session_id, assignment_id):
     from_email = request.user.email or settings.DEFAULT_FROM_EMAIL
 
     # In offline mode, display the join code on-screen instead of emailing it
-    if getattr(meet, 'offline_mode', False):
+    if getattr(session, 'offline_mode', False):
         messages.info(request, f"Offline mode: Join code for {meet.name} is {join_code}. Share it directly with the official.")
         return redirect('session-home', session_id=session.id)
 
@@ -597,7 +598,7 @@ def check_in(request, assignment_id):
     assignment = get_object_or_404(SessionAssignment, pk=assignment_id)
     meet = assignment.session.meet
     # Offline mode: only the referee device handles check-in directly
-    if getattr(meet, 'offline_mode', False):
+    if getattr(assignment.session, 'offline_mode', False):
         return render(request, 'meets/check_in_fail.html', {'offline': True})
     if code and code == meet.join_code:
         assignment.checked_in = True
@@ -611,7 +612,7 @@ def check_in(request, assignment_id):
 def self_check_in(request, session_id):
     session = get_object_or_404(Session, pk=session_id)
     # Offline mode: self check-in disabled
-    if getattr(session.meet, 'offline_mode', False):
+    if getattr(session, 'offline_mode', False):
         messages.error(request, 'This session is in offline mode. The referee will check you in directly.')
         return redirect('session-home', session_id=session.id)
     # must be assigned
