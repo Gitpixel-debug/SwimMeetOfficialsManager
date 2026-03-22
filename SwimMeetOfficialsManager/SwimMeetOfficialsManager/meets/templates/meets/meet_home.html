@@ -69,13 +69,14 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                <div id="modal-error" class="alert alert-danger d-none mb-2"></div>
                 <div class="mb-2">
                     <label class="form-label">Session Number</label>
                     <input name="session_number" id="modal-session-number" class="form-control" />
                 </div>
                 <div class="mb-2">
-                    <label class="form-label">Date</label>
-                    <input name="date" id="modal-session-date" type="date" class="form-control" />
+                    <label class="form-label">Date <span class="text-danger">*</span></label>
+                    <input name="date" id="modal-session-date" type="date" class="form-control" required />
                 </div>
                 <div class="mb-2">
                     <label class="form-label">Start Time</label>
@@ -94,7 +95,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="button" id="modal-save-btn" class="btn btn-primary">Save</button>
             </div>
             </form>
         </div>
@@ -103,8 +104,32 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-    var editBtns = document.querySelectorAll('.edit-session-btn');
-    editBtns.forEach(function(btn){
+    var addUrl = '{% url "add-session" meet.id %}';
+    var editUrlTemplate = '{% url "edit_session" 0 %}';
+    var modalEl = document.getElementById('addSessionModal');
+
+    // Reset modal to "Add" state when it opens fresh
+    modalEl.addEventListener('show.bs.modal', function(){
+        var form = document.getElementById('session-form');
+        if(!form.dataset.editId){
+            // Add mode: clear fields
+            document.getElementById('modal-session-number').value = '';
+            document.getElementById('modal-session-date').value = '';
+            document.getElementById('modal-session-start').value = '';
+            document.getElementById('modal-session-end').value = '';
+            var relayCheck = document.getElementById('modal-relay-starts');
+            if(relayCheck) relayCheck.checked = false;
+        }
+        document.getElementById('modal-error').classList.add('d-none');
+        document.getElementById('modal-error').textContent = '';
+    });
+    modalEl.addEventListener('hidden.bs.modal', function(){
+        var form = document.getElementById('session-form');
+        delete form.dataset.editId;
+    });
+
+    // Edit button handler
+    document.querySelectorAll('.edit-session-btn').forEach(function(btn){
         btn.addEventListener('click', function(e){
             e.stopPropagation();
             var li = btn.closest('li');
@@ -121,19 +146,44 @@ document.addEventListener('DOMContentLoaded', function(){
             var relayCheck = document.getElementById('modal-relay-starts');
             if(relayCheck){ relayCheck.checked = relay; }
             var form = document.getElementById('session-form');
-            form.action = '{% url "add-session" meet.id %}';
-            // switch to edit endpoint
-            if(sid){
-                form.action = '{% url "edit_session" 0 %}'.replace('/0/', '/' + sid + '/');
-            }
-            var modal = new bootstrap.Modal(document.getElementById('addSessionModal'));
-            modal.show();
+            form.dataset.editId = sid;
+            document.getElementById('modal-error').classList.add('d-none');
+            new bootstrap.Modal(modalEl).show();
         });
     });
 
-    // make the entire list-item clickable (except for inputs, buttons, anchors)
-    var items = document.querySelectorAll('.list-group-item[data-href]');
-    items.forEach(function(item){
+    // AJAX save
+    document.getElementById('modal-save-btn').addEventListener('click', function(){
+        var form = document.getElementById('session-form');
+        var editId = form.dataset.editId;
+        var url = editId ? editUrlTemplate.replace('/0/', '/' + editId + '/') : addUrl;
+        var formData = new FormData(form);
+        var csrfToken = document.querySelector('#session-form [name=csrfmiddlewaretoken]').value;
+        fetch(url, {
+            method: 'POST',
+            body: formData,
+            credentials: 'same-origin',
+            headers: {'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrfToken}
+        })
+        .then(function(r){ return r.json().then(function(data){ return {ok: r.ok, data: data}; }); })
+        .then(function(result){
+            if(result.ok && result.data.success){
+                bootstrap.Modal.getInstance(modalEl).hide();
+                window.location.reload();
+            } else {
+                var errDiv = document.getElementById('modal-error');
+                errDiv.textContent = (result.data.errors || ['Unknown error.']).join(' ');
+                errDiv.classList.remove('d-none');
+            }
+        })
+        .catch(function(err){
+            document.getElementById('modal-error').textContent = 'Request failed. Please try again.';
+            document.getElementById('modal-error').classList.remove('d-none');
+        });
+    });
+
+    // Make list-item clickable
+    document.querySelectorAll('.list-group-item[data-href]').forEach(function(item){
         item.addEventListener('click', function(e){
             var tag = (e.target.tagName || '').toLowerCase();
             if(tag === 'input' || tag === 'button' || tag === 'a' || e.target.closest('button') || e.target.closest('a')){

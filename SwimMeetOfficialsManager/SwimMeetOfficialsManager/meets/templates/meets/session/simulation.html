@@ -41,24 +41,24 @@
 
     <!-- Officials on Deck -->
     <h5>Officials on Deck</h5>
+
+    {% if num_pools == 1 %}
     <div class="table-responsive">
       <table class="table table-hover" id="officials-table">
         <thead class="table-dark">
           <tr>
             <th>Official</th>
-            {% if num_pools > 1 %}<th>Pool</th>{% endif %}
             <th>Role</th>
             <th>Status</th>
             <th>Hours So Far</th>
             <th>Actions</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="pool-body-1">
           {% for od in officials_data %}
           <tr id="official-{{ od.official.id }}" class="{% if od.on_break %}table-warning{% endif %}">
             <td>{{ od.official.get_full_name|default:od.official.username }}</td>
-            {% if num_pools > 1 %}<td>Pool {{ od.pool_number|default:1 }}</td>{% endif %}
-            <td>{{ od.role|default:"—" }}</td>
+            <td>{{ od.role|default:"&mdash;" }}</td>
             <td>
               {% if od.on_break %}
                 <span class="badge bg-warning text-dark">On Break</span>
@@ -75,30 +75,82 @@
             </td>
           </tr>
           {% empty %}
-          <tr>
-            <td colspan="{% if num_pools > 1 %}6{% else %}5{% endif %}" class="text-muted">No deck assignments. <a href="{% url 'deck-assignments' session.id %}">Assign officials</a> first.</td>
-          </tr>
+          <tr><td colspan="5" class="text-muted">No deck assignments. <a href="{% url 'deck-assignments' session.id %}">Assign officials</a> first.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
 
+    {% else %}
+    {% for pool_num in pool_range %}
+    <div class="card mb-3">
+      <div class="card-header bg-dark text-white py-2">
+        <strong>Pool {{ pool_num }}</strong>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0" id="pool-officials-{{ pool_num }}">
+          <thead class="table-secondary">
+            <tr>
+              <th>Official</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Hours So Far</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="pool-body-{{ pool_num }}">
+            {% for od in officials_data %}{% if od.pool_number == pool_num %}
+            <tr id="official-{{ od.official.id }}" class="{% if od.on_break %}table-warning{% endif %}">
+              <td>{{ od.official.get_full_name|default:od.official.username }}</td>
+              <td>{{ od.role|default:"&mdash;" }}</td>
+              <td>
+                {% if od.on_break %}
+                  <span class="badge bg-warning text-dark">On Break</span>
+                {% else %}
+                  <span class="badge bg-success">Active</span>
+                {% endif %}
+              </td>
+              <td><span class="hours-val">{{ od.hours_so_far }}</span> h</td>
+              <td>
+                <button class="btn btn-sm btn-outline-secondary toggle-break" data-official-id="{{ od.official.id }}">
+                  {% if od.on_break %}Back to Work{% else %}Put on Break{% endif %}
+                </button>
+                <button class="btn btn-sm btn-outline-danger checkout" data-official-id="{{ od.official.id }}">Check Out</button>
+              </td>
+            </tr>
+            {% endif %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+
     <!-- Add Official -->
     {% if request.user == session.meet.created_by and is_running %}
-    <h5>Add & Check In Official</h5>
+    <h5>Add &amp; Check In Official</h5>
     <form id="add-official-form" class="row g-3">
       {% csrf_token %}
-      <div class="col-md-4">
+      <div class="col-md-{% if num_pools > 1 %}3{% else %}4{% endif %}">
         <input type="text" class="form-control" id="search-name" placeholder="Search by name..." autocomplete="off">
         <div id="search-results" class="list-group mt-2" style="display:none;"></div>
       </div>
-      <div class="col-md-4">
+      <div class="col-md-{% if num_pools > 1 %}3{% else %}4{% endif %}">
         <select class="form-select" id="role-select" required disabled>
           <option value="">Select person first</option>
         </select>
         <div id="qualified-roles" class="small text-muted mt-2"></div>
       </div>
-      <div class="col-md-4">
+      {% if num_pools > 1 %}
+      <div class="col-md-2">
+        <select class="form-select" id="pool-select">
+          {% for pool_num in pool_range %}
+          <option value="{{ pool_num }}">Pool {{ pool_num }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-md-{% if num_pools > 1 %}4{% else %}4{% endif %}">
         <button type="submit" class="btn btn-primary" id="add-official-btn" disabled>Check In</button>
       </div>
     </form>
@@ -260,6 +312,9 @@
       var formData = new FormData();
       formData.append('member_id', selectedOfficial.member_id);
       formData.append('role', role);
+      var poolSelectEl = document.getElementById('pool-select');
+      var poolNum = poolSelectEl ? poolSelectEl.value : '1';
+      formData.append('pool_number', poolNum);
       fetch(addOfficialUrl, {
         method: 'POST',
         body: formData,
@@ -267,8 +322,10 @@
         headers: {'X-CSRFToken': csrfToken}
       }).then(function(r){ return r.json(); }).then(function(data){
         if (data.success) {
-          // Add row to table
-          var tbody = document.querySelector('#officials-table tbody');
+          // Append to the correct pool tbody (or fallback to first available)
+          var tbody = document.getElementById('pool-body-' + poolNum)
+                   || document.querySelector('#officials-table tbody')
+                   || document.querySelector('[id^="pool-body-"]');
           var row = document.createElement('tr');
           row.id = 'official-' + data.official.id;
           row.innerHTML = `
@@ -281,7 +338,7 @@
               <button class="btn btn-sm btn-outline-danger checkout" data-official-id="${data.official.id}">Check Out</button>
             </td>
           `;
-          tbody.appendChild(row);
+          if (tbody) tbody.appendChild(row);
           document.getElementById('search-name').value = '';
           document.getElementById('role-select').innerHTML = '<option value="">Select person first</option>';
           document.getElementById('role-select').disabled = true;

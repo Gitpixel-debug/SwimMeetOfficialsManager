@@ -116,42 +116,6 @@
     </table>
     </div>
 
-    {% if uploaded_assignments %}
-    <hr>
-    <h4>Uploaded (Not Checked-in)</h4>
-    <div class="table-responsive">
-    <table class="table table-sm">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Club</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for assignment in uploaded_assignments %}
-            <tr>
-                <td>{{ assignment.official.get_full_name }}</td>
-                <td>{{ assignment.official.email }}</td>
-                <td>
-                    {% if assignment.imported_official %}
-                        {{ assignment.imported_official.club }}
-                    {% endif %}
-                </td>
-                <td>
-                    <form method="post" action="{% url 'send-join-code' session.id assignment.id %}" style="display:inline">
-                        {% csrf_token %}
-                        <button class="btn btn-sm btn-outline-primary" type="submit">Share</button>
-                    </form>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    </div>
-    {% endif %}
-
     <hr>
     <h4>Officials Joined This Session</h4>
     <div class="table-responsive">

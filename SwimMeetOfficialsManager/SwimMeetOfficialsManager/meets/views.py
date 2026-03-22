@@ -61,14 +61,14 @@ def meet_create(request):
             end = meet.end_date or meet.start_date
             days = (end - start).days + 1
             sessions_per_day = math.ceil(total_sessions / days)
-            default_start_times = ["08:00", "12:00", "16:00", "20:00"]
+            # Time slots repeat the same pattern each day (8-noon, noon-4, ...)
+            daily_slots = [("08:00", "12:00"), ("12:00", "16:00"), ("16:00", "20:00"), ("20:00", "23:00")]
             for i in range(1, total_sessions + 1):
                 day_index = (i - 1) // sessions_per_day
                 session_date = start + timedelta(days=day_index)
-                time_idx = (i - 1) % len(default_start_times)
-                start_time = default_start_times[time_idx]
-                # default end time 4 hours later
-                end_time = "12:00" if start_time == "08:00" else "16:00" if start_time == "12:00" else "20:00" if start_time == "16:00" else "23:00"
+                time_idx = (i - 1) % sessions_per_day  # resets for each day
+                slot = daily_slots[time_idx % len(daily_slots)]
+                start_time, end_time = slot
                 Session.objects.create(
                     meet=meet,
                     session_number=i,
@@ -112,17 +112,31 @@ def add_session(request, meet_id):
     meet = get_object_or_404(Meet, id=meet_id)
     if request.user != meet.created_by:
         return HttpResponseForbidden('Not allowed')
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method == 'POST':
-        sn = request.POST.get('session_number')
-        date = request.POST.get('date')
-        start_time = request.POST.get('start_time') or '08:00'
-        end_time = request.POST.get('end_time') or '12:00'
-        try:
-            sn = int(sn)
-        except Exception:
+        sn = request.POST.get('session_number', '').strip()
+        date = request.POST.get('date', '').strip()
+        start_time = request.POST.get('start_time', '').strip() or '08:00'
+        end_time = request.POST.get('end_time', '').strip() or '12:00'
+        errors = []
+        if not date:
+            errors.append('Date is required.')
+        if not sn:
             sn = (meet.sessions.count() or 0) + 1
+        else:
+            try:
+                sn = int(sn)
+            except ValueError:
+                errors.append('Session number must be a whole number.')
+        if errors:
+            if is_ajax:
+                return JsonResponse({'success': False, 'errors': errors}, status=400)
+            messages.error(request, ' '.join(errors))
+            return redirect('meet-home', meet_id=meet.id)
         has_relay_starts = request.POST.get('has_relay_starts') == 'on'
         Session.objects.create(meet=meet, session_number=sn, date=date, start_time=start_time, end_time=end_time, has_relay_starts=has_relay_starts)
+        if is_ajax:
+            return JsonResponse({'success': True})
     return redirect('meet-home', meet_id=meet.id)
 
 
@@ -259,13 +273,15 @@ def deck_assignments(request, session_id):
                     bl = ''
                 sa.break_length_minutes = bl
             extra_roles = get_extra_roles(session)
+            num_pools = session.meet.num_pools or 1
             return render(request, 'meets/session/deck_assignments.html', {
                 'session': session,
                 'checked': checked,
                 'assignments': assignments,
                 'roles': roles,
                 'extra_roles': extra_roles,
-                'num_pools': session.meet.num_pools,
+                'num_pools': num_pools,
+                'pool_range': list(range(1, num_pools + 1)),
             })
         elif action == 'save':
             # expected JSON payload of assignments
@@ -330,13 +346,15 @@ def deck_assignments(request, session_id):
 
     roles = ['Starter','Deck Referee','Chief Judge','Stroke & Turn','Admin Official']
     extra_roles = get_extra_roles(session)
+    num_pools = session.meet.num_pools or 1
     return render(request, 'meets/session/deck_assignments.html', {
         'session': session,
         'checked': checked,
         'assignments': existing,
         'roles': roles,
         'extra_roles': extra_roles,
-        'num_pools': session.meet.num_pools,
+        'num_pools': num_pools,
+        'pool_range': list(range(1, num_pools + 1)),
     })
 
 
@@ -472,16 +490,23 @@ def verify_login_code(request):
 @login_required
 def edit_session(request, session_id):
     session = get_object_or_404(Session, pk=session_id)
-
+    if request.user != session.meet.created_by:
+        return HttpResponseForbidden('Not allowed')
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method == 'POST':
         form = SessionEditForm(request.POST, instance=session)
         if form.is_valid():
             form.save()
-            return redirect('session-home', session_id=session.id)
-    else:
-        form = SessionEditForm(instance=session)
-
-    return render(request, 'meets/edit_session.html', {'form': form, 'session': session})
+            if is_ajax:
+                return JsonResponse({'success': True})
+            return redirect('meet-home', meet_id=session.meet.id)
+        else:
+            if is_ajax:
+                errors = [str(e) for field_errs in form.errors.values() for e in field_errs]
+                return JsonResponse({'success': False, 'errors': errors}, status=400)
+            messages.error(request, 'Please correct the session form errors.')
+    # GET or failed non-AJAX POST: redirect back to meet home instead of separate page
+    return redirect('meet-home', meet_id=session.meet.id)
 
 
 @login_required
@@ -571,6 +596,9 @@ def check_in(request, assignment_id):
     code = request.GET.get('code', '')
     assignment = get_object_or_404(SessionAssignment, pk=assignment_id)
     meet = assignment.session.meet
+    # Offline mode: only the referee device handles check-in directly
+    if getattr(meet, 'offline_mode', False):
+        return render(request, 'meets/check_in_fail.html', {'offline': True})
     if code and code == meet.join_code:
         assignment.checked_in = True
         assignment.save()
@@ -582,6 +610,10 @@ def check_in(request, assignment_id):
 @require_POST
 def self_check_in(request, session_id):
     session = get_object_or_404(Session, pk=session_id)
+    # Offline mode: self check-in disabled
+    if getattr(session.meet, 'offline_mode', False):
+        messages.error(request, 'This session is in offline mode. The referee will check you in directly.')
+        return redirect('session-home', session_id=session.id)
     # must be assigned
     assignment = SessionAssignment.objects.filter(session=session, official=request.user).first()
     if not assignment:
@@ -1001,6 +1033,7 @@ def session_simulation(request, session_id):
             'pool_number': da.pool_number,
         })
 
+    num_pools = session.meet.num_pools or 1
     return render(request, 'meets/session/simulation.html', {
         'session': session,
         'officials_data': officials_data,
@@ -1008,7 +1041,8 @@ def session_simulation(request, session_id):
         'elapsed_minutes': int(elapsed_sec // 60),
         'remaining_minutes': int(remaining_sec // 60),
         'is_running': session.status == 'in_progress',
-        'num_pools': session.meet.num_pools,
+        'num_pools': num_pools,
+        'pool_range': list(range(1, num_pools + 1)),
     })
 
 
