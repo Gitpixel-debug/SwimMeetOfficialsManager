@@ -3,7 +3,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpResponseRedirect, JsonResponse
 from django.urls import reverse
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from .models import *
 from .forms import SessionEditForm, CSVUploadForm
 import csv
@@ -665,7 +665,8 @@ def load_roster_if_empty():
             if not member_id:
                 continue
             try:
-                entry = RosterEntry.objects.create(member_id=member_id, first_name=first_name, last_name=last_name, email=email, club=club)
+                with transaction.atomic():
+                    entry = RosterEntry.objects.create(member_id=member_id, first_name=first_name, last_name=last_name, email=email, club=club)
             except Exception:
                 continue
             # save certs
@@ -817,7 +818,7 @@ def official_dashboard(request):
     # Volunteer hours: sum of hours_worked from past sessions where checked_in or hours > 0
     today = timezone.now().date()
     past_sessions = enrollments.filter(session__date__lt=today).filter(Q(hours_worked__gt=0) | Q(checked_in=True))
-    volunteer_hours = past_sessions.aggregate(total=Sum('hours_worked'))['total'] or 0
+    volunteer_hours = round(past_sessions.aggregate(total=Sum('hours_worked'))['total'] or 0)
 
     # categorize enrollments for summary (keeps previous behavior for stats)
     past_enrollments = []

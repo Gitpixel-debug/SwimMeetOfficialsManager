@@ -1,31 +1,38 @@
 {% extends "meets/layout.html" %}
 
 {% block title %}Referee Dashboard{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
 
 {% block body %}
 
-<h2>Your Meets</h2>
+<div class="fade-in-up">
+    <div class="top-bar">
+        <h1 class="page-title">Your Meets</h1>
+    </div>
 
-{% if meets %}
-<div class="row">
-    {% for meet in meets %}
-    <div class="col-md-6 mb-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <h5 class="card-title">{{ meet.name }}</h5>
-                <h6 class="card-subtitle mb-2 text-muted">{{ meet.location }}</h6>
-                <p class="card-text text-muted">{{ meet.start_date }} — {{ meet.end_date }}</p>
+    <div class="row g-3">
+        {% for meet in meets %}
+        <div class="col-md-4">
+            <div class="meet-grid-card">
+                <div class="meet-title">{{ meet.name }}</div>
+                <div class="meet-location">📍 {{ meet.location }}</div>
+                <div class="meet-dates">{{ meet.start_date }} → {{ meet.end_date }}</div>
                 {% if meet.description %}
-                <p class="card-text">{{ meet.description|truncatechars:200 }}</p>
+                <p class="text-muted small mt-2 mb-2">{{ meet.description|truncatechars:120 }}</p>
                 {% endif %}
-                <a class="btn btn-primary" href="{% url 'meet-home' meet.id %}">Open Meet</a>
+                <a class="btn btn-sm btn-primary w-100" href="{% url 'meet-home' meet.id %}">Open Meet</a>
             </div>
         </div>
+        {% empty %}
+        <div class="col-12">
+            <div class="empty-state">
+                <div class="empty-icon">🏊</div>
+                <h5>No meets created yet</h5>
+                <p><a href="{% url 'meet-create' %}">Create your first meet</a> to get started.</p>
+            </div>
+        </div>
+        {% endfor %}
     </div>
-    {% endfor %}
 </div>
-{% else %}
-    <p class="text-muted">You haven't created any meets yet. <a href="{% url 'meet-create' %}">Create one</a>.</p>
-{% endif %}
 
 {% endblock %}
