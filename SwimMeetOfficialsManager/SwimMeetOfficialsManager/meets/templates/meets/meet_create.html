@@ -1,82 +1,91 @@
 {% extends 'meets/layout.html' %}
 {% block title %}Create Meet{% endblock %}
+{% block nav_create %}active{% endblock %}
+
 {% block body %}
 
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-lg-8">
+<div class="fade-in-up">
+    <div class="top-bar">
+        <h1 class="page-title">Create New Meet</h1>
+    </div>
 
-            <div class="card shadow-lg border-0 rounded-4">
-                <div class="card-header bg-primary text-white rounded-top-4">
-                    <h3 class="mb-0 fw-semibold">Create New Meet</h3>
+    <div class="card p-4" style="max-width:800px">
+        <form method="POST">
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger" style="border-radius:var(--card-radius)">{{ form.non_field_errors }}</div>
+            {% endif %}
+
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-600">Meet Name</label>
+                    {{ form.name }}
+                    {{ form.name.errors }}
                 </div>
-
-                <div class="card-body p-4">
-
-                    <form method="POST">
-                        {% csrf_token %}
-
-                        {% if form.non_field_errors %}
-                        <div class="mb-3">
-                            <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-                        </div>
-                        {% endif %}
-
-                        <!-- Basic Info -->
-                        <div class="row mb-3">
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold">Meet Name</label>
-                                {{ form.name }}
-                                {{ form.name.errors }}
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold">Location</label>
-                                {{ form.location }}
-                                {{ form.location.errors }}
-                            </div>
-                        </div>
-
-                        <!-- Dates -->
-                        <div class="row mb-3">
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold">Start Date</label>
-                                {{ form.start_date }}
-                                {{ form.start_date.errors }}
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold">End Date</label>
-                                {{ form.end_date }}
-                                {{ form.end_date.errors }}
-                            </div>
-                        </div>
-
-                        <!-- Description -->
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Description</label>
-                            {{ form.description }}
-                            {{ form.description.errors }}
-                        </div>
-
-                        <!-- Sessions -->
-                        <div class="mb-4">
-                            <label class="form-label fw-semibold">Number of Sessions</label>
-                            {{ form.num_sessions }}
-                            {{ form.num_sessions.errors }}
-                        </div>
-
-                        <!-- Submit -->
-                        <div class="d-grid">
-                            <button type="submit" class="btn btn-primary btn-lg rounded-3">
-                                Create Meet
-                            </button>
-                        </div>
-
-                    </form>
-
+                <div class="col-md-6">
+                    <label class="form-label fw-600">Location</label>
+                    {{ form.location }}
+                    {{ form.location.errors }}
                 </div>
             </div>
 
-        </div>
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-600">Start Date</label>
+                    {{ form.start_date }}
+                    {{ form.start_date.errors }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-600">End Date</label>
+                    {{ form.end_date }}
+                    {{ form.end_date.errors }}
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-600">Description</label>
+                {{ form.description }}
+                {{ form.description.errors }}
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-600">Number of Sessions</label>
+                {{ form.num_sessions }}
+                {{ form.num_sessions.errors }}
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-600">Course Type</label>
+                    {{ form.course_type }}
+                    {{ form.course_type.errors }}
+                    <div class="form-text">SCY = Short Course Yards, SCM = Short Course Meters, LCM = Long Course Meters</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-600">Number of Pools</label>
+                    {{ form.num_pools }}
+                    {{ form.num_pools.errors }}
+                    <div class="form-text">Officials are assigned per pool.</div>
+                </div>
+            </div>
+
+            <div class="row mb-4">
+                <div class="col-md-6">
+                    <div class="form-check">
+                        {{ form.has_relay_events }}
+                        <label class="form-check-label fw-600" for="{{ form.has_relay_events.id_for_label }}">
+                            Has Relay Events
+                        </label>
+                    </div>
+                    <div class="form-text">If checked, you can mark which sessions have relay starts.</div>
+                </div>
+            </div>
+
+            <div class="d-grid">
+                <button type="submit" class="btn btn-primary btn-lg">Create Meet</button>
+            </div>
+        </form>
     </div>
 </div>
 

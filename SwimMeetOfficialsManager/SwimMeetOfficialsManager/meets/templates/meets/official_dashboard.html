@@ -1,191 +1,185 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>Official Dashboard</title>
+{% extends "meets/layout.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
 
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-<style>
-.sidebar {
-    background: #1e2a38;
-    color: white;
-    padding: 30px 20px;
-    position: fixed;
-    width: 240px;
-}
+{% block body %}
+<div class="fade-in-up">
 
-.sidebar h4 { font-weight: 600; margin-bottom: 30px; }
-.sidebar a { color: #cfd8e3; display: block; padding: 10px 0; text-decoration: none; transition: 0.3s; }
-.sidebar a:hover { color: #4fc3f7; transform: translateX(5px); }
+  <!-- Page Title -->
+  <div class="top-bar">
+    <div>
+      <h1 class="page-title">Dashboard</h1>
+      <div class="breadcrumb-text">Welcome back, {{ user.first_name|default:user.username }}!</div>
+    </div>
+  </div>
 
-.main-content { margin-left: 260px; padding: 40px; }
-.card-custom { border: none; border-radius: 15px; box-shadow: 0 8px 25px rgba(0,0,0,0.05); margin-bottom: 30px; transition: 0.3s ease; }
-.card-custom:hover { transform: translateY(-4px); }
-.cert-badge { background: #e3f2fd; color: #1e88e5; padding: 8px 15px; border-radius: 20px; display: inline-block; margin: 5px; font-size: 0.85rem; }
-.table thead { background-color: #1e2a38; color: white; }
-.status-badge { padding: 6px 12px; border-radius: 20px; font-size: 0.8rem; }
-.status-not { background: #fdecea; color: #e53935; }
-.status-checked { background: #e8f5e9; color: #2e7d32; }
-.btn-action { border-radius: 20px; padding: 5px 15px; }
-.meet-card { border-radius: 15px; padding: 20px; background: white; box-shadow: 0 6px 20px rgba(0,0,0,0.05); margin-bottom: 15px; transition: 0.3s; }
-.meet-card:hover { transform: translateY(-3px); }
-</style>
-</head>
+  <!-- Stat Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-4">
+      <div class="stat-card stat-card-blue">
+        <div class="stat-icon">⏱</div>
+        <div class="stat-body">
+          <div class="stat-label">Volunteer Hours</div>
+          <div class="stat-value">{{ volunteer_hours }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="stat-card stat-card-green">
+        <div class="stat-icon">📋</div>
+        <div class="stat-body">
+          <div class="stat-label">Active Enrollments</div>
+          <div class="stat-value">{{ enrollments|length }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="stat-card stat-card-purple">
+        <div class="stat-icon">🏅</div>
+        <div class="stat-body">
+          <div class="stat-label">Certifications</div>
+          <div class="stat-value">{{ certifications|length }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
 
-<body>
+  <!-- Certifications -->
+  <div class="card p-4 mb-4" id="certifications">
+    <h5 class="section-title">Your Certifications</h5>
+    <div>
+      {% for cert in certifications %}
+        <span class="cert-badge {% if '-C' in cert.name %}cert-green{% elif '-A' in cert.name %}cert-yellow{% endif %}">
+          {{ cert.name }}{% if cert.expiry_date %} · exp {{ cert.expiry_date }}{% endif %}
+        </span>
+      {% empty %}
+        <div class="empty-state">
+          <div class="empty-icon">📜</div>
+          <h5>No certifications on file</h5>
+          <p>Certifications will appear here once they are imported.</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
 
-<!-- Sidebar -->
-<div class="sidebar">
-    <h4>Officials Manager</h4>
-    <a href="#dashboard">Dashboard</a>
-    <a href="#enrollments">My Enrollments</a>
-    <a href="#available-meets">Available Meets</a>
-    <a href="{% url 'meet-create' %}">Create Meet</a>
-    <a href="#certifications">Certifications</a>
-    <a href="#my-meets">My Meets</a>
-    <a href="{% url 'logout' %}">Logout</a>
+  <!-- Enrollments -->
+  <div class="card p-4 mb-4" id="enrollments">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5 class="section-title mb-0">My Enrollments</h5>
+      <div class="d-flex gap-2">
+        <a href="?filter=past" class="btn btn-sm {% if filter_mode == 'past' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Past</a>
+        <a href="?filter=present" class="btn btn-sm {% if filter_mode == 'present' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Present</a>
+        <a href="?filter=future" class="btn btn-sm {% if filter_mode == 'future' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Future</a>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Meet</th>
+            <th>Session</th>
+            <th>Date</th>
+            <th>Time</th>
+            <th>Status</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for enrollment in enrollments %}
+          <tr>
+            <td class="fw-600">{{ enrollment.session.meet.name }}</td>
+            <td>Session {{ enrollment.session.session_number }}</td>
+            <td>{{ enrollment.session.date }}</td>
+            <td>{{ enrollment.session.start_time }} – {{ enrollment.session.end_time }}</td>
+            <td>
+              {% if enrollment.checked_in %}
+                <span class="status-badge status-checked">Checked In</span>
+              {% else %}
+                <span class="status-badge status-not">Not Checked In</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if enrollment.session.date == today %}
+                {% if not enrollment.checked_in %}
+                  <form method="post" action="{% url 'self-check-in' enrollment.session.id %}" style="display:inline">
+                    {% csrf_token %}
+                    <button class="btn btn-sm btn-success">Check In</button>
+                  </form>
+                {% endif %}
+              {% elif enrollment.session.date > today %}
+                <form method="post" action="{% url 'leave-session' enrollment.id %}" style="display:inline">
+                  {% csrf_token %}
+                  <button class="btn btn-sm btn-outline-danger" type="submit">Leave</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6">
+              <div class="empty-state">
+                <div class="empty-icon">📋</div>
+                <h5>No enrollments yet</h5>
+                <p>Join a meet to see your enrollments here.</p>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Available Meets -->
+  <div class="card p-4 mb-4" id="available-meets">
+    <h5 class="section-title">Available Meets</h5>
+    <div class="row g-3">
+      {% for meet in available_meets %}
+      <div class="col-md-4">
+        <div class="meet-grid-card">
+          <div class="meet-title">{{ meet.name }}</div>
+          <div class="meet-location">📍 {{ meet.location }}</div>
+          <div class="meet-dates">{{ meet.start_date }} → {{ meet.end_date }}</div>
+          <a href="{% url 'meet-home' meet.id %}" class="btn btn-sm btn-primary w-100">View Sessions</a>
+        </div>
+      </div>
+      {% empty %}
+      <div class="col-12">
+        <div class="empty-state">
+          <div class="empty-icon">🏊</div>
+          <h5>No meets available</h5>
+          <p>Meets will appear here once created.</p>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- My Meets (referee) -->
+  <div class="card p-4 mb-4" id="my-meets">
+    <h5 class="section-title">My Meets</h5>
+    {% if my_meets %}
+    <div class="row g-3">
+      {% for m in my_meets %}
+      <div class="col-md-4">
+        <div class="meet-grid-card">
+          <div class="meet-title">{{ m.name }}</div>
+          <div class="meet-location">📍 {{ m.location }}</div>
+          <div class="meet-dates">{{ m.start_date }} → {{ m.end_date }}</div>
+          <a href="{% url 'meet-home' m.id %}" class="btn btn-sm btn-primary w-100">Open Meet</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <div class="empty-icon">📎</div>
+      <h5>No meets created yet</h5>
+      <p><a href="{% url 'meet-create' %}">Create your first meet</a> to get started.</p>
+    </div>
+    {% endif %}
+  </div>
+
 </div>
-
-<!-- Main Content -->
-<div class="main-content">
-
-    <!-- Welcome Card -->
-    <div class="card card-custom p-4">
-        <div class="d-flex justify-content-between align-items-start">
-            <div>
-                <h3>Welcome, {{ user.first_name|default:user.username }}!</h3>
-                <p class="text-muted">Here is your official activity overview.</p>
-            </div>
-            <div class="text-end">
-                <div class="small text-muted">Volunteer Hours</div>
-                <div class="h4">{{ volunteer_hours }}</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Certifications -->
-    <div id="certifications" class="card card-custom p-4">
-        <h5>Your Certifications</h5>
-        <div class="mt-3">
-            {% for cert in certifications %}
-                <span class="cert-badge">
-                    {{ cert.name }}{% if cert.expiry_date %} (expires {{ cert.expiry_date }}){% endif %}
-                </span>
-            {% empty %}
-                <p class="text-muted">No certifications on file.</p>
-            {% endfor %}
-        </div>
-    </div>
-
-    <!-- Enrollments Table -->
-    <div id="enrollments" class="card card-custom p-4">
-        <h5>Your Enrollments</h5>
-        <div class="mb-2">
-            <strong>Filters:</strong>
-            <a href="?filter=past" class="badge {% if filter_mode == 'past' %}bg-primary{% else %}bg-secondary{% endif %}">Past</a>
-            <a href="?filter=present" class="badge {% if filter_mode == 'present' %}bg-primary{% else %}bg-secondary{% endif %}">Present</a>
-            <a href="?filter=future" class="badge {% if filter_mode == 'future' %}bg-primary{% else %}bg-secondary{% endif %}">Future</a>
-        </div>
-        <div class="table-responsive mt-3">
-            <table class="table align-middle">
-                <thead>
-                    <tr>
-                        <th>Meet</th>
-                        <th>Session</th>
-                        <th>Date</th>
-                        <th>Time</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for enrollment in enrollments %}
-                    <tr>
-                        <td>{{ enrollment.session.meet.name }}</td>
-                        <td>Session {{ enrollment.session.session_number }}</td>
-                        <td>{{ enrollment.session.date }}</td>
-                        <td>{{ enrollment.session.start_time }} - {{ enrollment.session.end_time }}</td>
-                        <td>
-                            {% if enrollment.checked_in %}
-                                <span class="status-badge status-checked">Checked In</span>
-                            {% else %}
-                                <span class="status-badge status-not">Not Checked In</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-end align-middle">
-                            {% if enrollment.session.date == today %}
-                                {% if not enrollment.checked_in %}
-                                    <form method="post" action="{% url 'self-check-in' enrollment.session.id %}" style="display:inline;">
-                                        {% csrf_token %}
-                                        <button class="btn btn-sm btn-outline-success">Check In</button>
-                                    </form>
-                                {% endif %}
-                            {% elif enrollment.session.date > today %}
-                                <form method="post" action="{% url 'leave-session' enrollment.id %}" style="display:inline;">
-                                    {% csrf_token %}
-                                    <button class="btn btn-sm btn-outline-danger btn-action" type="submit">Leave</button>
-                                </form>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% empty %}
-                        <tr><td colspan="6" class="text-muted">No enrollments yet.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- Activity view removed per request; filters control Available Meets above -->
-
-    <!-- Available Meets -->
-    <div id="available-meets" class="card card-custom p-4">
-        <h5>Available Meets & Sessions</h5>
-
-        <div class="row mt-3">
-            {% for meet in available_meets %}
-            <div class="col-md-6">
-                <div class="meet-card">
-                    <h6>📍 {{ meet.name }}</h6>
-                    <p class="text-muted">{{ meet.location }}</p>
-                    <a href="{% url 'meet-home' meet.id %}" class="btn btn-sm btn-primary btn-action">View Sessions</a>
-                </div>
-            </div>
-            {% empty %}
-                <div class="col-12"><p class="text-muted">No meets available.</p></div>
-            {% endfor %}
-        </div>
-    </div>
-
-</div>
-
-<!-- My Meets (referee) -->
-<div class="main-content" style="margin-top:20px">
-    <div id="my-meets" class="card card-custom p-4">
-        <h5>My Meets</h5>
-        <div class="mt-3">
-            {% if my_meets %}
-                <div class="list-group">
-                    {% for m in my_meets %}
-                        <div class="list-group-item d-flex justify-content-between align-items-center">
-                            <div>
-                                <strong>{{ m.name }}</strong>
-                                <div class="small text-muted">{{ m.start_date }} → {{ m.end_date }} · {{ m.location }}</div>
-                            </div>
-                                <div>
-                                <a href="{% url 'meet-home' m.id %}" class="btn btn-sm btn-primary me-2">Open</a>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% else %}
-                <p class="text-muted">You have not created any meets yet.</p>
-            {% endif %}
-        </div>
-    </div>
-</div>
-
-</body>
-</html>
+{% endblock %}
  

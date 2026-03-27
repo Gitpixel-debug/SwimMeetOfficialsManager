@@ -4,34 +4,36 @@
 
 {% block body %}
 
-<div class="container d-flex align-items-center justify-content-center" style="min-height:60vh">
-    <div class="card p-4 shadow-sm" style="max-width:480px; width:100%" data-aos="fade-up">
-        <h3 class="mb-3">Referee Login (Email code)</h3>
+<div class="auth-card fade-in-up">
+    <h3 class="mb-1">Sign In</h3>
+    <p class="text-muted mb-4">Enter your email to receive a login code.</p>
 
-                {% if message %}
-                    <div class="alert alert-warning">{{ message }}</div>
-                {% endif %}
+    {% if message %}
+        <div class="alert alert-warning" style="border-radius:var(--card-radius)">{{ message }}</div>
+    {% endif %}
 
-                <div id="email-login-area">
-                    <div class="mb-3">
-                        <input id="email-input" autofocus class="form-control" type="email" name="email" placeholder="Email address">
-                    </div>
-                    <div class="mb-3 d-flex gap-2">
-                        <button id="request-code-btn" class="btn btn-primary flex-grow-1">Request Code</button>
-                    </div>
+    <div id="email-login-area">
+        <div class="mb-3">
+            <label class="form-label fw-600">Email Address</label>
+            <input id="email-input" autofocus class="form-control" type="email" name="email" placeholder="you@example.com">
+        </div>
+        <div class="mb-3">
+            <button id="request-code-btn" class="btn btn-primary w-100">Request Code</button>
+        </div>
 
-                    <div id="verify-area" style="display:none">
-                        <div class="mb-3">
-                            <input id="code-input" class="form-control" type="text" name="code" placeholder="Enter code">
-                        </div>
-                        <div class="d-flex gap-2">
-                            <button id="verify-code-btn" class="btn btn-success flex-grow-1">Verify & Login</button>
-                        </div>
-                    </div>
-                    <div id="email-login-feedback" class="mt-3"></div>
-                </div>
+        <div id="verify-area" style="display:none">
+            <div class="mb-3">
+                <label class="form-label fw-600">Verification Code</label>
+                <input id="code-input" class="form-control" type="text" name="code" placeholder="Enter code">
+            </div>
+            <div class="d-grid">
+                <button id="verify-code-btn" class="btn btn-success">Verify & Login</button>
+            </div>
+        </div>
+        <div id="email-login-feedback" class="mt-3"></div>
+    </div>
 
-                <script>
+    <script>
                 async function postForm(url, data){
                     const resp = await fetch(url, {method:'POST', headers:{'X-CSRFToken': '{{ csrf_token }}'}, body:new URLSearchParams(data)});
                     return resp.json();
@@ -67,8 +69,6 @@
                     }
                 });
                 </script>
-
-    </div>
 </div>
 
 {% endblock %}

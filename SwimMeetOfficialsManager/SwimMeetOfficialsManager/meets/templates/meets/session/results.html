@@ -3,44 +3,45 @@
 {% block title %}Session Results — {{ session }}{% endblock %}
 
 {% block body %}
-<div class="container mt-4">
-  <div class="card p-4 shadow-sm">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-      <div>
-        <h3 class="mb-1">Session Results — {{ session.meet.name }}</h3>
-        <p class="text-muted mb-0">Session {{ session.session_number }} · {{ session.date }} · {{ session.start_time }} - {{ session.end_time }}</p>
-        {% if session.started_at and session.ended_at %}
-          <small class="text-muted">
-            Ran from {{ session.started_at|date:"H:i" }} to {{ session.ended_at|date:"H:i" }}
-          </small>
-        {% endif %}
-      </div>
-      <div>
-        <a href="{% url 'session-home' session.id %}" class="btn btn-outline-secondary">Back to Session</a>
-      </div>
-    </div>
+<div class="fade-in-up">
 
-    {% if messages %}
-    <div class="mb-3">
-      {% for message in messages %}
-        <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-          {{ message }}
-          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+  <!-- Header card -->
+  <div class="header-card">
+    <div class="d-flex justify-content-between align-items-start">
+      <div>
+        <h1 class="page-title mb-1">Session Results</h1>
+        <div class="breadcrumb-text">
+          {{ session.meet.name }} — Session {{ session.session_number }} · {{ session.date }} · {{ session.start_time }} – {{ session.end_time }}
+          {% if session.started_at and session.ended_at %}
+            <br><small>Ran {{ session.started_at|date:"H:i" }} to {{ session.ended_at|date:"H:i" }}</small>
+          {% endif %}
         </div>
-      {% endfor %}
+      </div>
+      <a href="{% url 'session-home' session.id %}" class="btn btn-outline-secondary">Back to Session</a>
     </div>
-    {% endif %}
+  </div>
 
-    <div class="alert alert-info">
-      <strong>Edit the results below</strong> to reflect what actually happened during the session.
-      Adjust roles, hours, and add notes as needed, then click <em>Save Changes</em>.
-    </div>
+  {% if messages %}
+  <div class="mb-3">
+    {% for message in messages %}
+      <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert" style="border-radius:var(--card-radius)">
+        {{ message }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
 
+  <div class="alert alert-info" style="border-radius:var(--card-radius)">
+    <strong>Edit the results below</strong> to reflect what happened. Adjust roles, hours, and notes, then click <em>Save Changes</em>.
+  </div>
+
+  <div class="card p-4">
     <form method="post">
       {% csrf_token %}
       <div class="table-responsive">
-        <table class="table align-middle">
-          <thead class="table-dark">
+        <table class="table">
+          <thead>
             <tr>
               <th>Official</th>
               <th>Role</th>
@@ -52,7 +53,7 @@
             {% for log in logs %}
             <tr>
               <td>
-                <strong>{{ log.official.get_full_name|default:log.official.username }}</strong>
+                <span class="fw-600">{{ log.official.get_full_name|default:log.official.username }}</span>
                 <div class="small text-muted">{{ log.official.email }}</div>
               </td>
               <td>
@@ -64,7 +65,7 @@
                 </select>
               </td>
               <td>
-                <div class="input-group" style="max-width: 160px;">
+                <div class="input-group" style="max-width:160px">
                   <input type="number" name="hours_{{ log.id }}" class="form-control" value="{{ log.hours_worked }}" step="0.25" min="0">
                   <span class="input-group-text">h</span>
                 </div>
@@ -75,7 +76,13 @@
             </tr>
             {% empty %}
             <tr>
-              <td colspan="4" class="text-muted">No volunteer logs for this session.</td>
+              <td colspan="4">
+                <div class="empty-state">
+                  <div class="empty-icon">📝</div>
+                  <h5>No volunteer logs</h5>
+                  <p>No officials were tracked during this session.</p>
+                </div>
+              </td>
             </tr>
             {% endfor %}
           </tbody>
